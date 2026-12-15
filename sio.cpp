@@ -6,13 +6,16 @@
 #include <string.h>
 #include <sys/types.h>
 #include <sys/stat.h>
+#include <stdint.h>
+#include "compat.h"
+#include "sio.h"
+#ifndef _WIN32
 #include <fcntl.h>
 #include <strings.h>
 #include <termios.h>
 #include <unistd.h>
 #include <dirent.h>
-#include <stdint.h>
-#include "sio.h"
+#endif
 
 unsigned int nand_cmd=0x1b400000;
 unsigned int spp=0;
@@ -23,11 +26,38 @@ char flash_mfr[30]={0};
 char flash_descr[30]={0};
 unsigned int oobsize=0;
 
+#ifndef _WIN32
 struct termios sioparm;
-int siofd=0; // fd for working with the serial port
+#else
+static HANDLE hCom = INVALID_HANDLE_VALUE;
+#endif
+int siofd=0; // serial port state flag (0 = closed, non-zero = open)
 
 // reference to the port selector
 extern QComboBox* pselector;
+
+//*************************************************
+//* Low-level serial I/O - POSIX fd or Win32 COM handle
+//*************************************************
+int sio_write(const void* buf, int len) {
+#ifdef _WIN32
+  DWORD n=0;
+  if (!WriteFile(hCom, buf, (DWORD)len, &n, NULL)) return 0;
+  return (int)n;
+#else
+  return write(siofd, buf, len);
+#endif
+}
+
+int sio_read(void* buf, int len) {
+#ifdef _WIN32
+  DWORD n=0;
+  if (!ReadFile(hCom, buf, (DWORD)len, &n, NULL)) return 0;
+  return (int)n;
+#else
+  return read(siofd, buf, len);
+#endif
+}
 
 //***********************
 //* Dump a memory area *
@@ -112,11 +142,19 @@ return (~crc)&0xffff;
 unsigned int send_unframed_buf(uint8_t* outcmdbuf, unsigned int outlen) {
 
 
+#ifdef _WIN32
+PurgeComm(hCom, PURGE_RXCLEAR|PURGE_TXCLEAR);  // flush the unread input buffer
+#else
 tcflush(siofd,TCIOFLUSH);  // flush the unread input buffer
-if (write(siofd,"\x7e",1)  == 0) { printf("\n Command prefix write error");return 0; } // send the prefix
+#endif
+if (sio_write("\x7e",1)  == 0) { printf("\n Command prefix write error");return 0; } // send the prefix
 
-if (write(siofd,outcmdbuf,outlen) == 0) {   printf("\n Command write error");return 0;  }
+if (sio_write(outcmdbuf,outlen) == 0) {   printf("\n Command write error");return 0;  }
+#ifdef _WIN32
+FlushFileBuffers(hCom);  // wait for the block output to finish
+#else
 tcdrain(siofd);  // wait for the block output to finish
+#endif
 return 1;
 }
 
@@ -134,7 +172,7 @@ int res;
 unsigned char replybuf[14000];
 
 incount=0;
-if (read(siofd,&c,1) != 1) {
+if (sio_read(&c,1) != 1) {
 //  printf("\n No response from the modem");
   return 0; // the modem did not respond or responded incorrectly
 }
@@ -146,7 +184,7 @@ replybuf[incount++]=c;
 
 // read a data array as a single block when handling command 03
 if (masslen != 0) {
- res=read(siofd,replybuf+1,masslen-1);
+ res=sio_read(replybuf+1,masslen-1);
  if (res != (masslen-1)) {
    printf("\nResponse from the modem is too short: %i bytes, expected %i bytes\n",res+1,masslen);
    dump(replybuf,res+1,0);
@@ -158,7 +196,7 @@ if (masslen != 0) {
 }
 
 // receive the remaining tail of the buffer
-while (read(siofd,&c,1) == 1)  {
+while (sio_read(&c,1) == 1)  {
  replybuf[incount++]=c;
 // printf("\n-- %02x",c);
  if (c == 0x7e) break;
@@ -247,8 +285,13 @@ char* serial_port_name() {
 
 static char portname[200];  
 
+#ifdef _WIN32
+strcpy(portname,"\\\\.\\");  // \\.\COMx form (required for COM10 and above)
+strcat(portname,pselector->currentText().toLocal8Bit());
+#else
 strcpy(portname,"/dev/");
 strcat(portname,pselector->currentText().toLocal8Bit());
+#endif
 return portname;
   
 }
@@ -259,18 +302,52 @@ return portname;
 int open_port() {
 
 printf("\n open: %s",serial_port_name()); fflush(stdout);
+#ifdef _WIN32
+hCom = CreateFileA(serial_port_name(), GENERIC_READ|GENERIC_WRITE,
+                   0, NULL, OPEN_EXISTING, 0, NULL);
+if (hCom == INVALID_HANDLE_VALUE) { siofd=0; return 0; }
+
+DCB dcb;
+memset(&dcb,0,sizeof(dcb));
+dcb.DCBlength=sizeof(dcb);
+GetCommState(hCom,&dcb);
+dcb.BaudRate=CBR_115200;      // 115200 8N1, no flow control
+dcb.ByteSize=8;
+dcb.Parity=NOPARITY;
+dcb.StopBits=ONESTOPBIT;
+dcb.fBinary=TRUE;
+dcb.fParity=FALSE;
+dcb.fOutxCtsFlow=FALSE;
+dcb.fOutxDsrFlow=FALSE;
+dcb.fDtrControl=DTR_CONTROL_DISABLE;
+dcb.fRtsControl=RTS_CONTROL_DISABLE;
+dcb.fInX=FALSE;
+dcb.fOutX=FALSE;
+SetCommState(hCom,&dcb);
+
+COMMTIMEOUTS to;
+memset(&to,0,sizeof(to));
+to.ReadIntervalTimeout=50;
+to.ReadTotalTimeoutConstant=3000;   // ~ termios VTIME 30 (3.0 s)
+to.ReadTotalTimeoutMultiplier=0;
+to.WriteTotalTimeoutConstant=2000;
+SetCommTimeouts(hCom,&to);
+siofd=1;
+return 1;
+#else
 siofd = open(serial_port_name(), O_RDWR | O_NOCTTY |O_SYNC);
-if (siofd == -1) return 0;
+if (siofd == -1) { siofd=0; return 0; }
 
 bzero(&sioparm, sizeof(sioparm)); // prepare the termios attributes block
 sioparm.c_cflag = B115200 | CS8 | CLOCAL | CREAD ;
 sioparm.c_iflag = 0;  // INPCK;
 sioparm.c_oflag = 0;
 sioparm.c_lflag = 0;
-sioparm.c_cc[VTIME]=30; // timeout  
-sioparm.c_cc[VMIN]=0;  
+sioparm.c_cc[VTIME]=30; // timeout
+sioparm.c_cc[VMIN]=0;
 tcsetattr(siofd, TCSANOW, &sioparm);
 return 1;
+#endif
 }
 
 //***************************************************
@@ -278,7 +355,12 @@ return 1;
 //***************************************************
 void close_port() {
   
+#ifdef _WIN32
+if (hCom != INVALID_HANDLE_VALUE) CloseHandle(hCom);
+hCom = INVALID_HANDLE_VALUE;
+#else
 if (siofd != 0) close(siofd);
+#endif
 siofd=0;
 }
 
@@ -288,14 +370,24 @@ siofd=0;
 
 void port_timeout(int timeout) {
 
+#ifdef _WIN32
+COMMTIMEOUTS to;
+memset(&to,0,sizeof(to));
+to.ReadIntervalTimeout=50;
+to.ReadTotalTimeoutConstant=(DWORD)timeout*100; // termios VTIME is in 0.1 s units
+to.ReadTotalTimeoutMultiplier=0;
+to.WriteTotalTimeoutConstant=2000;
+if (hCom != INVALID_HANDLE_VALUE) SetCommTimeouts(hCom,&to);
+#else
 bzero(&sioparm, sizeof(sioparm)); // prepare the termios attributes block
 sioparm.c_cflag = B115200 | CS8 | CLOCAL | CREAD ;
 sioparm.c_iflag = 0;  // INPCK;
 sioparm.c_oflag = 0;
 sioparm.c_lflag = 0;
-sioparm.c_cc[VTIME]=timeout; // timeout  
-sioparm.c_cc[VMIN]=0;  
+sioparm.c_cc[VTIME]=timeout; // timeout
+sioparm.c_cc[VMIN]=0;
 tcsetattr(siofd, TCSANOW, &sioparm);
+#endif
 }
 
 //****************************************************
@@ -317,14 +409,18 @@ strcat(cbuf,"\r");
 
 port_timeout(100);
 // Clear the receive and transmit buffers
+#ifdef _WIN32
+PurgeComm(hCom, PURGE_RXCLEAR|PURGE_TXCLEAR);
+#else
 tcflush(siofd,TCIOFLUSH);
+#endif
 
 // sending the command
-write(siofd,cbuf,strlen(cbuf));
+sio_write(cbuf,strlen(cbuf));
 usleep(100000);
 
 // reading the result
-res=read(siofd,rbuf,200);
+res=sio_read(rbuf,200);
 return res;
 }
   

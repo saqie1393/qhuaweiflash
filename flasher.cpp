@@ -2,10 +2,14 @@
 
 #include <stdio.h>
 #include <stdint.h>
+#include "compat.h"
+#ifdef _WIN32
+#include <winsock2.h>
+#else
 #include <arpa/inet.h>
-
 #include <termios.h>
 #include <unistd.h>
+#endif
 
 #include "sio.h"
 #include "ptable.h"

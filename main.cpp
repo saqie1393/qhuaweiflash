@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <stdint.h>
 #include <time.h>
+#include "compat.h"
 
 #include "sio.h"
 #include "usbloader.h"
@@ -31,10 +32,20 @@ MainWindow* mw;
 //*************************************************
 void MainWindow::find_ports() {
 
-QDir fdir("/dev");
-
 PortSelector->clear();
+#ifdef _WIN32
+// Probe COM1..COM32 and list the ones that can be opened
+for (int i=1;i<=32;i++) {
+  QString name=QString("COM%1").arg(i);
+  QString full="\\\\.\\"+name;
+  HANDLE h=CreateFileA(full.toLocal8Bit().constData(),
+                       GENERIC_READ|GENERIC_WRITE,0,NULL,OPEN_EXISTING,0,NULL);
+  if (h!=INVALID_HANDLE_VALUE) { CloseHandle(h); PortSelector->addItem(name); }
+}
+#else
+QDir fdir("/dev");
 PortSelector->addItems(fdir.entryList((QStringList)"ttyUSB*",QDir::System,QDir::Name));
+#endif
 PortSelector->setCurrentIndex(0);
 }
 

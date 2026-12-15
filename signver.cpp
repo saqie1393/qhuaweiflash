@@ -8,11 +8,16 @@
 #include <string.h>
 #include <sys/types.h>
 #include <sys/stat.h>
+#include "compat.h"
+#ifdef _WIN32
+#include <winsock2.h>
+#else
 #include <fcntl.h>
 #include <strings.h>
 #include <termios.h>
 #include <unistd.h>
 #include <arpa/inet.h>
+#endif
 
 #include "sio.h"
 #include "ptable.h"

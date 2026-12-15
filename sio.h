@@ -1,4 +1,7 @@
-extern int siofd; // fd for working with the serial port
+extern int siofd; // serial port state flag (0 = closed)
+
+int sio_read(void* buf, int len);
+int sio_write(const void* buf, int len);
 
 void dump(void* mem,int len,long base);
 int send_cmd(unsigned char* incmdbuf, int blen, unsigned char* iobuf);

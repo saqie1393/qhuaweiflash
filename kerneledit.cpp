@@ -2,6 +2,7 @@
 #include "kerneledit.h"
 #include "MainWindow.h"
 #include <string.h>
+#include "compat.h"
 #include "ptable.h"
 
 //********************************************************************

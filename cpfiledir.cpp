@@ -7,7 +7,10 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdint.h>
+#include "compat.h"
+#ifndef _WIN32
 #include <unistd.h>
+#endif
 #include <time.h>
 #include "cpio.h"
 

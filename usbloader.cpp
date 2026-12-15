@@ -3,9 +3,14 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdint.h>
+#include "compat.h"
+#ifdef _WIN32
+#include <winsock2.h>
+#else
 #include <arpa/inet.h>
 #include <termios.h>
 #include <unistd.h>
+#endif
 
 #include "sio.h"
 #include "usbloader.h"
@@ -50,11 +55,11 @@ memcpy(cmdbuf,srcbuf,len);
 csum(cmdbuf,len);
 
 // sending the command
-write(siofd,cmdbuf,len+2);  
+sio_write(cmdbuf,len+2);  
 tcdrain(siofd);
 
 // read the response
-replylen=read(siofd,replybuf,1024);
+replylen=sio_read(replybuf,1024);
 
 if (replylen == 0) return 0;     // empty response
 if (replybuf[0] == 0xaa) return 1; // correct response
@@ -438,8 +443,8 @@ if (!open_port())  {
 
 // Check the boot port
 c=0;
-write(siofd,"A",1);   // send an arbitrary byte to the port
-bl=read(siofd,&c,1);
+sio_write("A",1);   // send an arbitrary byte to the port
+bl=sio_read(&c,1);
 // the response must be U (0x55)
 if (c != 0x55) {
   QMessageBox::critical(0,"Error","The serial port is not in USB Boot mode");

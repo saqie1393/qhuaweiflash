@@ -2,6 +2,7 @@
 #include "nvdedit.h"
 #include "MainWindow.h"
 #include <string.h>
+#include "compat.h"
 #include "ptable.h"
 #include "viewer.h"
 #include "nvexplorer.h"
