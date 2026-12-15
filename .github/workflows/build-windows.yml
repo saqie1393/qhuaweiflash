@@ -30,6 +30,7 @@ jobs:
             mingw-w64-x86_64-gcc
             mingw-w64-x86_64-qt5-base
             mingw-w64-x86_64-zlib
+            mingw-w64-x86_64-ntldd
             mingw-w64-x86_64-make
             make
 
@@ -70,10 +71,20 @@ jobs:
         run: |
           export PATH="/mingw64/bin:$PATH"
           cd dist
-          "$WDQ" --release --no-translations --no-system-d3d-compiler --no-opengl-sw qhuaweiflash.exe || echo "windeployqt returned non-zero, falling back to manual copy"
-          for d in Qt5Core Qt5Gui Qt5Widgets libgcc_s_seh-1 'libstdc++-6' libwinpthread-1 zlib1 libzstd libpng16-16 'libbz2-1' 'libharfbuzz-0' 'libfreetype-6' 'libglib-2.0-0' 'libintl-8' 'libpcre2-16-0' 'libiconv-2' 'libgraphite2' 'libpcre-1' 'libdouble-conversion' 'libicuin74' 'libicuuc74' 'libicudt74' 'libbrotlidec' 'libbrotlicommon'; do
-            cp /mingw64/bin/$d.dll . 2>/dev/null || true
-          done
+          "$WDQ" --release --no-translations --no-system-d3d-compiler --no-opengl-sw qhuaweiflash.exe || echo "windeployqt returned non-zero, falling back to ntldd copy"
+          # Copy EVERY MinGW DLL dependency of both executables, resolved
+          # recursively with ntldd. This avoids a hand-maintained DLL list
+          # (which missed e.g. libz-1.dll) and catches transitive deps too.
+          copy_deps() {
+            ntldd -R "$1" 2>/dev/null | grep -io '[a-z]:\\[^ ]*\.dll' | tr '\\' '/' | while read -r p; do
+              low="$(echo "$p" | tr 'A-Z' 'a-z')"
+              case "$low" in
+                */mingw64/*|*/ucrt64/*) cp -n "$p" . 2>/dev/null || true ;;
+              esac
+            done
+          }
+          copy_deps qhuaweiflash.exe
+          copy_deps qhuaweiflash-cli.exe
           # A Qt GUI app will not start without the platform plugin. Make sure it
           # is bundled even if windeployqt was unavailable or failed.
           PLUGDIR="$(dirname "$QMAKE")/../share/qt5/plugins"
