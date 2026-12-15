@@ -266,7 +266,7 @@ if (!open_port())  {
   goto leave;
 }  
   
-tcflush(siofd,TCIOFLUSH);  // clearing the output buffer
+sio_flush();  // clearing the output buffer
 
 res=dloadversion();
 if (res == -1) {

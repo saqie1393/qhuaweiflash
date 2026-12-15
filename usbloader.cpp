@@ -55,8 +55,8 @@ memcpy(cmdbuf,srcbuf,len);
 csum(cmdbuf,len);
 
 // sending the command
-sio_write(cmdbuf,len+2);  
-tcdrain(siofd);
+sio_write(cmdbuf,len+2);
+sio_drain();
 
 // read the response
 replylen=sio_read(replybuf,1024);

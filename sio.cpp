@@ -59,6 +59,24 @@ int sio_read(void* buf, int len) {
 #endif
 }
 
+// flush the input and output queues of the serial port
+void sio_flush() {
+#ifdef _WIN32
+  PurgeComm(hCom, PURGE_RXCLEAR|PURGE_TXCLEAR);
+#else
+  tcflush(siofd,TCIOFLUSH);
+#endif
+}
+
+// block until the output queue has been fully transmitted
+void sio_drain() {
+#ifdef _WIN32
+  FlushFileBuffers(hCom);
+#else
+  tcdrain(siofd);
+#endif
+}
+
 //***********************
 //* Dump a memory area *
 //***********************
