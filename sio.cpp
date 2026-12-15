@@ -435,7 +435,7 @@ tcflush(siofd,TCIOFLUSH);
 
 // sending the command
 sio_write(cbuf,strlen(cbuf));
-usleep(100000);
+COMPAT_USLEEP(100000);
 
 // reading the result
 res=sio_read(rbuf,200);

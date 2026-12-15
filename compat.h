@@ -17,9 +17,15 @@
 #ifndef bzero
 #define bzero(p, n) memset((p), 0, (n))
 #endif
-#ifndef usleep
-#define usleep(us) Sleep((DWORD)(((us) + 999) / 1000))
-#endif
+
+// Dedicated microsecond-sleep shim. We do NOT macro-define usleep itself:
+// MinGW headers may still prototype usleep(), and a `usleep` macro would
+// rewrite that prototype into `int Sleep(...)`, clashing with windows.h.
+#define COMPAT_USLEEP(us) Sleep((DWORD)(((us) + 999) / 1000))
+
+#else // !_WIN32
+#include <unistd.h>
+#define COMPAT_USLEEP(us) usleep(us)
 #endif // _WIN32
 
 #endif // COMPAT_H

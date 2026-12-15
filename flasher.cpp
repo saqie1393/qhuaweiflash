@@ -289,7 +289,7 @@ if (signflag) {
 }  
 
 // Enter HDLC mode
-usleep(100000);
+COMPAT_USLEEP(100000);
 res=atcmd("^DATAMODE",replybuf);
 if (res != 6) {
   QMessageBox::critical(0,"Error entering HDLC","Invalid response to the ^datamode command");
