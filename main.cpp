@@ -60,7 +60,7 @@ int idx;
 QSettings rc("forth32","qhuaweiflash",this);
 QStringList recent=rc.value("/recent/rfiles").toStringList();
 
-in=fopen(filename.toLocal8Bit(),"r");
+in=fopen(filename.toLocal8Bit(),"rb");
 if (in == 0) {
   QMessageBox::critical(0,"Error","File open error");
   return;
@@ -462,7 +462,7 @@ uint8_t hdr[92];
 filename.sprintf("%02i-%08x-%s.fw",np,ptable->code(np),ptable->name(np));
 filename=QFileDialog::getSaveFileName(this,"File name",filename,"firmware (*.fw);;All files (*.*)");
 if (filename.isEmpty()) return;
-out=fopen(filename.toLocal8Bit(),"w");
+out=fopen(filename.toLocal8Bit(),"wb");
 if (out == 0) {
   QMessageBox::critical(0,"Error","File creation error");
   return;
@@ -490,7 +490,7 @@ FILE* out;
 filename.sprintf("%02i-%08x-%s.bin",np,ptable->code(np),ptable->name(np));
 filename=QFileDialog::getSaveFileName(this,"Name of the file to extract",filename,"image (*.bin);;All files (*.*)");
 if (filename.isEmpty()) return;
-out=fopen(filename.toLocal8Bit().data(),"w");
+out=fopen(filename.toLocal8Bit().data(),"wb");
 if (out == 0) {
   QMessageBox::critical(0,"Error","File open error");
   return;
@@ -543,7 +543,7 @@ strcat(fileselector,";;All files (*.*)");
 filename.sprintf("%02i-%08x-%s.bin",np,ptable->code(np),ptable->name(np));
 filename=QFileDialog::getOpenFileName(this,"Name of the file with the partition image",filename,fileselector);
 if (filename.isEmpty()) return;
-in=fopen(filename.toLocal8Bit(),"r");
+in=fopen(filename.toLocal8Bit(),"rb");
 if (in == 0) {
   QMessageBox::critical(0,"Error","File open error");
   printf("\n file %s",filename.toLocal8Bit().data());

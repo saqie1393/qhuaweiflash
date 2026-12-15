@@ -365,7 +365,7 @@ QString fn=fd->cfname();
 
 fn=QFileDialog::getSaveFileName(this,"Saving file",fn,"All files (*.*)");
 if (fn.isEmpty()) return;
-out=fopen(fn.toLocal8Bit().data(),"w");
+out=fopen(fn.toLocal8Bit().data(),"wb");
 fwrite(fd->fdata(),1,fd->fsize(),out);
 fclose(out);
 }

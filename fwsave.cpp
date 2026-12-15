@@ -42,7 +42,7 @@ strcpy(fname,fwfilename.toLocal8Bit().data());
 
 dlcode=dload_id&7;
 
-out=fopen(fname,"w");
+out=fopen(fname,"wb");
 if (out == 0) {
     QMessageBox::critical(0,"Error","File creation error");
     return;

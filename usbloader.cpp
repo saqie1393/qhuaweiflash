@@ -104,7 +104,7 @@ FILE* in;
 uint32_t fsize,ptoff;
 char ptbuf[0x800];
 
-in=fopen(filename,"r");
+in=fopen(filename,"rb");
 if (in == 0) {
   QMessageBox::critical(0,"Error","File open error");
   return 0;
@@ -355,7 +355,7 @@ if (res != QDialog::Accepted) return;
 //--------- Read the bootloader into memory ---------------
 
 // open the bootloader file
-in=fopen(filename,"r");
+in=fopen(filename,"rb");
 if (in == 0) {
   QMessageBox::critical(0,"Error","File open error");
   return;
