@@ -70,10 +70,23 @@ jobs:
         run: |
           export PATH="/mingw64/bin:$PATH"
           cd dist
-          "$WDQ" --release --no-translations --no-system-d3d-compiler --no-opengl-sw qhuaweiflash.exe || true
+          "$WDQ" --release --no-translations --no-system-d3d-compiler --no-opengl-sw qhuaweiflash.exe || echo "windeployqt returned non-zero, falling back to manual copy"
           for d in Qt5Core Qt5Gui Qt5Widgets libgcc_s_seh-1 'libstdc++-6' libwinpthread-1 zlib1 libzstd libpng16-16 'libbz2-1' 'libharfbuzz-0' 'libfreetype-6' 'libglib-2.0-0' 'libintl-8' 'libpcre2-16-0' 'libiconv-2' 'libgraphite2' 'libpcre-1' 'libdouble-conversion' 'libicuin74' 'libicuuc74' 'libicudt74' 'libbrotlidec' 'libbrotlicommon'; do
             cp /mingw64/bin/$d.dll . 2>/dev/null || true
           done
+          # A Qt GUI app will not start without the platform plugin. Make sure it
+          # is bundled even if windeployqt was unavailable or failed.
+          PLUGDIR="$(dirname "$QMAKE")/../share/qt5/plugins"
+          [ -d "$PLUGDIR" ] || PLUGDIR="$(dirname "$QMAKE")/../lib/qt5/plugins"
+          echo "Qt plugin dir: $PLUGDIR"
+          mkdir -p platforms styles imageformats
+          cp "$PLUGDIR/platforms/qwindows.dll"      platforms/    2>/dev/null || true
+          cp "$PLUGDIR/platforms/qminimal.dll"      platforms/    2>/dev/null || true
+          cp "$PLUGDIR/styles/qwindowsvistastyle.dll" styles/     2>/dev/null || true
+          cp "$PLUGDIR"/imageformats/*.dll          imageformats/ 2>/dev/null || true
+          echo "=== bundled plugins ==="
+          ls -R platforms styles imageformats 2>/dev/null || true
+          test -f platforms/qwindows.dll || { echo "FATAL: platforms/qwindows.dll missing"; find /mingw64 /ucrt64 -name qwindows.dll 2>/dev/null; exit 1; }
 
       - name: Upload Windows build (artifact)
         uses: actions/upload-artifact@v4
