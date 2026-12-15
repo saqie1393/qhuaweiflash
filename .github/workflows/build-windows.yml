@@ -30,25 +30,30 @@ jobs:
             mingw-w64-x86_64-gcc
             mingw-w64-x86_64-qt5-base
             mingw-w64-x86_64-zlib
+            mingw-w64-x86_64-make
             make
 
       - name: Build GUI (qhuaweiflash.exe)
         run: |
+          export PATH="/mingw64/bin:$PATH"
+          echo "qmake: $(command -v qmake || echo MISSING)"; qmake --version
           qmake qhuaweiflash.pro "CONFIG+=release"
-          make -j2
+          mingw32-make -j2
           mkdir -p dist
           cp release/qhuaweiflash.exe dist/ 2>/dev/null || cp qhuaweiflash.exe dist/
 
       - name: Build CLI (qhuaweiflash-cli.exe)
         run: |
-          make clean || true
+          export PATH="/mingw64/bin:$PATH"
+          mingw32-make clean || true
           rm -f Makefile
           qmake qhuaweiflash-cli.pro "CONFIG+=release"
-          make -j2
+          mingw32-make -j2
           cp release/qhuaweiflash-cli.exe dist/ 2>/dev/null || cp qhuaweiflash-cli.exe dist/
 
       - name: Bundle Qt and runtime DLLs
         run: |
+          export PATH="/mingw64/bin:$PATH"
           cd dist
           windeployqt --release --no-translations --no-system-d3d-compiler --no-opengl-sw qhuaweiflash.exe || true
           for d in Qt5Core Qt5Gui Qt5Widgets libgcc_s_seh-1 'libstdc++-6' libwinpthread-1 zlib1 libzstd libpng16-16 'libbz2-1' 'libharfbuzz-0' 'libfreetype-6' 'libglib-2.0-0' 'libintl-8' 'libpcre2-16-0' 'libiconv-2' 'libgraphite2' 'libpcre-1' 'libdouble-conversion' 'libicuin74' 'libicuuc74' 'libicudt74' 'libbrotlidec' 'libbrotlicommon'; do
