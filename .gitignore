@@ -10,3 +10,16 @@ qrc_*.cpp
 Makefile
 qhuaweiflash
 *.nvm
+
+# Build artifacts (Qt shadow builds + outputs)
+*.obj
+object_script.*
+.qmake.stash
+Makefile.*
+release/
+debug/
+dist/
+qhuaweiflash-cli
+qhuaweiflash.exe
+qhuaweiflash-cli.exe
+buildno.h

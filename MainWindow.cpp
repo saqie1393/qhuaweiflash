@@ -1,13 +1,13 @@
 //**********************************************************************
-//* Формирование интерфейса главного окна
+//* Build the main window interface
 //*********************************************************************
 
 #include "MainWindow.h"
-// ссылка на селектор портов
+// reference to the port selector
 extern QComboBox* pselector;
 
 //************************************************ 
-//* Конструктор класса главного окна
+//* Main window class constructor
 //************************************************
 MainWindow::MainWindow(QString startfile): QMainWindow() {
 
@@ -15,103 +15,103 @@ int i;
   
 this->resize(1000, 737);
 
-// Класс для загрузки конфигов
+// Class for loading configs
 config=new QSettings("forth32","qhuaweiflash",this);
 
-// Шрифт для надписей на основной панели
+// Font for the labels on the main panel
 QFont font;
 font.setPointSize(14);
 font.setBold(true);
 font.setWeight(75);
 
-// Формируем иконку главного окна
+// Build the main window icon
 icon.addFile(QStringLiteral(":/icon.ico"), QSize(), QIcon::Normal, QIcon::Off);
 setWindowIcon(icon);
 
-// заголовок окна
+// window title
 settitle();
 
-// Достаем из конфига размеры главного окна
+// Retrieve the main window size from the config
 QRect mainrect=config->value("/config/MainWindowRect").toRect();
 if (mainrect != QRect(0,0,0,0)) setGeometry(mainrect);
 
-// Достаем из конфига ширину строки hex-редактора
+// Retrieve the hex editor row width from the config
 
-// Сплиттер - корневой виджет окна
+// Splitter - the root widget of the window
 centralwidget=new QSplitter(Qt::Horizontal, this);
 setCentralWidget(centralwidget);
 
-// Левое окно - редактор заголовков
+// Left window - header editor
 hdrpanel=new QWidget(centralwidget);
 centralwidget->addWidget(hdrpanel);
 centralwidget->setStretchFactor(0,1);
 vlhdr=new QVBoxLayout(hdrpanel);
 
-// параметры прошивки
-hdlbl3=new QLabel("Параметры файла");
+// flashing options
+hdlbl3=new QLabel("File options");
 hdlbl3->setFont(font);
 vlhdr->addWidget(hdlbl3);
 
 QFormLayout* lfparm=new QFormLayout(0);
 vlhdr->addLayout(lfparm);
 
-// тип файла прошивки
+// firmware file type
 dload_id_selector=new QComboBox(centralwidget);
-lfparm->addRow("Тип файла",dload_id_selector);
-// флаг сжатия
-zflag_selector=new QCheckBox("zlib-cжатие разделов",centralwidget);
+lfparm->addRow("File type",dload_id_selector);
+// compression flag
+zflag_selector=new QCheckBox("zlib compression of partitions",centralwidget);
 vlhdr->addWidget(zflag_selector);
-// наполняем список кодов прошивки
+// populate the firmware code list
 for(i=0;i<8;i++) {
   dload_id_selector->insertItem(i,fw_description(i));
  }   
 dload_id_selector->setCurrentIndex(0);
 
-// Список разделов
-hdlbl1=new QLabel("Список разделов",hdrpanel);
+// Partition list
+hdlbl1=new QLabel("Partition list",hdrpanel);
 hdlbl1->setFont(font);
 vlhdr->addWidget(hdlbl1);
 
 partlist = new QListWidget(hdrpanel);
 vlhdr->addWidget(partlist);
 
-hdlbl2=new QLabel("Заголовок раздела",hdrpanel);
+hdlbl2=new QLabel("Partition header",hdrpanel);
 hdlbl2->setFont(font);
 vlhdr->addWidget(hdlbl2);
 
-// Компоновщик для параметров редактирования
+// Layout for the editing parameters
 lphdr=new QFormLayout(0);
 vlhdr->addLayout(lphdr);
-// элементы редактора заголовка
+// header editor elements
 pcode = new QLineEdit(hdrpanel);
 pcode->setMaxLength(4);
 pcode->setSizePolicy(QSizePolicy::Fixed,QSizePolicy::Fixed);
 pcode->setReadOnly(true);
-lphdr->addRow("Код раздела",pcode);
+lphdr->addRow("Partition code",pcode);
 
 Platform_input = new QLineEdit(hdrpanel);
 Platform_input->setMaxLength(8);
 Platform_input->setReadOnly(true);
 Platform_input->setSizePolicy(QSizePolicy::Fixed,QSizePolicy::Fixed);
-lphdr->addRow("Платформа",Platform_input);
+lphdr->addRow("Platform",Platform_input);
 
 Date_input = new QLineEdit(hdrpanel);
 Date_input->setMaxLength(16);
 Date_input->setReadOnly(true);
 Date_input->setSizePolicy(QSizePolicy::Fixed,QSizePolicy::Fixed);
-lphdr->addRow("Дата",Date_input);
+lphdr->addRow("Date",Date_input);
 
 Time_input = new QLineEdit(hdrpanel);
 Time_input->setMaxLength(16);
 Time_input->setReadOnly(true);
 Time_input->setSizePolicy(QSizePolicy::Fixed,QSizePolicy::Fixed);
-lphdr->addRow("Время",Time_input);
+lphdr->addRow("Time",Time_input);
 
 setdate = new QToolButton(hdrpanel);
-setdate->setText("Установить текущую дату");
+setdate->setText("Set current date");
 vlhdr->addWidget(setdate);
 
-vlhdr->addWidget(new QLabel("Версия прошивки",hdrpanel));
+vlhdr->addWidget(new QLabel("Firmware version",hdrpanel));
 
 QSize qs=Time_input->sizeHint();
 qs.rwidth() *=2;
@@ -122,22 +122,22 @@ Version_input->resize(qs);
 Version_input->setSizePolicy(QSizePolicy::Minimum,QSizePolicy::Fixed);
 vlhdr->addWidget(Version_input);
 
-// Правое окно - редактор разделов
+// Right window - partition editor
 edpanel=new QWidget(centralwidget);
 centralwidget->addWidget(edpanel);
 centralwidget->setStretchFactor(1,5);
 EditorLayout=new QVBoxLayout(edpanel);
 
-// Кнопки сырой-форматный
+// Raw/formatted buttons
 laymode=new QHBoxLayout(0);
-modebuttons = new QGroupBox("Режим просмотра");
+modebuttons = new QGroupBox("View mode");
 // modebuttons->setFrameStyle(QFrame::Panel | QFrame::Sunken);
 modebuttons->setFlat(false);
 
-dump_mode = new QRadioButton("НЕХ-дамп");
+dump_mode = new QRadioButton("HEX dump");
 laymode->addWidget(dump_mode);
 
-structure_mode = new QRadioButton("Форматный");
+structure_mode = new QRadioButton("Formatted");
 structure_mode->setChecked(true);
 laymode->addWidget(structure_mode);
 
@@ -145,18 +145,18 @@ modebuttons->setLayout(laymode);
 modebuttons->setSizePolicy(QSizePolicy::Fixed,QSizePolicy::Fixed);
 EditorLayout->addWidget(modebuttons,0);
 
-// горизонтальный разделитель
+// horizontal separator
 hframe=new QFrame(edpanel);
 hframe->setFrameStyle(QFrame::HLine);
 hframe->setLineWidth(2);
 EditorLayout->addWidget(hframe,0);
 
-// Статусбар
+// Status bar
 statusbar = new QStatusBar(this);
 setStatusBar(statusbar);
 
-// Выбор порта
-plbl=new QLabel("Порт модема:");
+// Select the port
+plbl=new QLabel("Modem port:");
 statusbar->addPermanentWidget(plbl);
 
 PortSelector = new QComboBox(centralwidget);
@@ -166,43 +166,43 @@ RefreshPorts = new QToolButton(centralwidget);
 RefreshPorts->setIcon(style()->standardIcon(QStyle::SP_BrowserReload));
 statusbar->addPermanentWidget(RefreshPorts);
 
-// Восстанавливаем состояние сплиттера
+// Restore the splitter state
 centralwidget->restoreState(config->value("/config/splitter").toByteArray());
 
-// Главное меню
+// Main menu
 menubar = new QMenuBar(this);
-menu_file = new QMenu("Файл",menubar);
+menu_file = new QMenu("File",menubar);
 menubar->addAction(menu_file->menuAction());
 
-menu_part = new QMenu("Раздел",menubar);
+menu_part = new QMenu("Partition",menubar);
 menu_part->setEnabled(true);
 menubar->addAction(menu_part->menuAction());
 
-menu_oper = new QMenu("Операции",menubar);
+menu_oper = new QMenu("Operations",menubar);
 menu_oper->setEnabled(true);
 menubar->addAction(menu_oper->menuAction());
 
 setMenuBar(menubar);
 
-// Обработчики главного меню
-fileopen = new QAction("Открыть",this);
+// Main menu handlers
+fileopen = new QAction("Open",this);
 fileopen->setShortcut(QKeySequence::Open);
 menu_file->addAction(fileopen);
 
-fileappend = new QAction("Добавить",this);
+fileappend = new QAction("Add",this);
 fileappend->setEnabled(false);
 menu_file->addAction(fileappend);
 menu_file->addSeparator();
 
-filesave = new QAction("Сохранить",this);
+filesave = new QAction("Save",this);
 filesave->setEnabled(false);
 filesave->setShortcut(QKeySequence::Save);
 menu_file->addAction(filesave);
 
-menu_file->addAction("Сохранить как...",this,SLOT(save_as()));
+menu_file->addAction("Save as...",this,SLOT(save_as()));
 menu_file->addSeparator();
 
-// Последние открытые файлы
+// Recently opened files
 QStringList recent=config->value("/recent/rfiles").toStringList();
 for(int i=0;i<recent.count();i++) {
   menu_file->addAction(recent.at(i),this,SLOT(open_recent_file()));
@@ -210,55 +210,55 @@ for(int i=0;i<recent.count();i++) {
 
 menu_file->addSeparator();
 
-file_exit = new QAction("Выход",this);
+file_exit = new QAction("Exit",this);
 file_exit->setShortcut(QKeySequence::Quit);
 menu_file->addAction(file_exit);
 //----------------
-part_store = new QAction("Извлечь с заголовком",this);
+part_store = new QAction("Extract with header",this);
 menu_part->addAction(part_store);
 
-part_extract = new QAction("Извлечь без заголовка",this);
+part_extract = new QAction("Extract without header",this);
 part_extract->setShortcut(QKeySequence("Ctrl+T"));
 menu_part->addAction(part_extract);
 
-part_replace = new QAction("Заменить образ раздела",this);
+part_replace = new QAction("Replace partition image",this);
 menu_part->addAction(part_replace);
 
-MoveUp = new QAction("Переместить вверх",this);
+MoveUp = new QAction("Move up",this);
 MoveUp->setShortcut(QKeySequence("Ctrl+Up"));
 menu_part->addAction(MoveUp);
 
-MoveDown = new QAction("Переместить вниз",this);
+MoveDown = new QAction("Move down",this);
 MoveDown->setShortcut(QKeySequence("Ctrl+Down"));
 menu_part->addAction(MoveDown);
 
-Delete = new QAction("Удалить",this);
+Delete = new QAction("Delete",this);
 Delete->setShortcut(QKeySequence("Ctrl+Del"));
 menu_part->addAction(Delete);
 
-part_copy_header = new QAction("Копировать заголовок",this);
+part_copy_header = new QAction("Copy header",this);
 menu_part->addAction(part_copy_header);
 //----------------
-Menu_Oper_flash = new QAction("Прошть модем",this);
+Menu_Oper_flash = new QAction("Flash modem",this);
 Menu_Oper_flash->setEnabled(false);
 Menu_Oper_flash->setShortcut(QKeySequence("Alt+B"));
 menu_oper->addAction(Menu_Oper_flash);
 
-Menu_Oper_USBDload = new QAction("Загрузка usbdloader",this);
+Menu_Oper_USBDload = new QAction("Loading usbdloader",this);
 Menu_Oper_USBDload->setShortcut(QKeySequence("Alt+U"));
 menu_oper->addAction(Menu_Oper_USBDload);
 menu_oper->addSeparator();
 
-Menu_Oper_Reboot = new QAction("Перезагрузка модема",this);
+Menu_Oper_Reboot = new QAction("Reboot the modem",this);
 menu_oper->addAction(Menu_Oper_Reboot);
 menu_oper->addSeparator();
 
-Menu_Oper_signinfo = new QAction("Информация о цифровой подписи",this);
+Menu_Oper_signinfo = new QAction("Digital signature information",this);
 Menu_Oper_signinfo->setShortcut(QKeySequence("Alt+D"));
 Menu_Oper_signinfo->setEnabled(false);
 menu_oper->addAction(Menu_Oper_signinfo);
 
-// Установка обработчиков сигналов
+// Install the signal handlers
 connect(fileopen, SIGNAL(triggered()), this, SLOT(SelectFwFile()));
 connect(partlist, SIGNAL(itemActivated(QListWidgetItem*)), this, SLOT(SelectPart()));
 connect(fileappend, SIGNAL(triggered()), this, SLOT(AppendFwFile()));
@@ -282,21 +282,21 @@ connect(partlist, SIGNAL(currentRowChanged(int)), this, SLOT(SelectPart()));
 connect(part_copy_header, SIGNAL(triggered()), this, SLOT(HeadCopy()));
 connect(RefreshPorts, SIGNAL(clicked()), this, SLOT(find_ports()));
 
-// внешняя ссылка на выбиралку порта
+// external reference to the port selector
 pselector=PortSelector;
 
-// создание класса таблицы разделов
+// creating the partition table class
 ptable=new ptable_list;
 
-// заполнение списка портов
+// fill the port list
 find_ports();
 
-// обнуление указателей на редакторы разделов
+// zero out the pointers to the partition editors
 hexedit=0;
 ptedit=0;
 cpio=0;
 
-// открываем файл из командной строки
+// open the file from the command line
 if (!startfile.isEmpty()) {
   OpenFwFile(startfile);
 }
@@ -304,7 +304,7 @@ partlist->setFocus();
 }
 
 //*****************************************
-//* Деструктор класса
+//* Class destructor
 //*****************************************
 MainWindow::~MainWindow() {
 
@@ -317,11 +317,11 @@ if (kedit != 0) delete kedit;
 if (nvedit != 0) delete nvedit;
 delete ptable;  
 
-// геометрия главного окна
+// main window geometry
 mainrect=geometry();
 config->setValue("/config/MainWindowRect",mainrect);
 
-// геометрия сплиттера
+// splitter geometry
 config->setValue("/config/splitter",centralwidget->saveState());
 
 }

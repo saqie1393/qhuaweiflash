@@ -830,7 +830,7 @@ void QHexEdit::paintEvent(QPaintEvent *event)
         painter.fillRect(event->rect(), viewport()->palette().color(QPalette::Base));
         if (_addressArea)
             painter.fillRect(QRect(-pxOfsX, event->rect().top(), _pxPosHexX - _pxGapAdrHex/2, height()), _addressAreaColor);
-	//Отделитель ascii-области
+	//Separator of the ascii area
         if (_asciiArea)
         {
              int linePos = _pxPosAsciiX - (_pxGapHexAscii / 2);
@@ -838,7 +838,7 @@ void QHexEdit::paintEvent(QPaintEvent *event)
              painter.drawLine(linePos - pxOfsX, event->rect().top(), linePos - pxOfsX, height());
         }
 
-        // Отделитель 16-байтовых элементов
+        // Separator of 16-byte elements
 //         for(int i=0;i<_bytesPerLine;i+=16) {
 // 	     int pxPosX = _pxPosHexX  - pxOfsX;
 //              int linePos = pxPosX+i*_pxCharWidth+_pxCharWidth/2;

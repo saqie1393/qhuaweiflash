@@ -11,12 +11,12 @@
 #include "usbloader.h"
 #include "ulpatcher.h"
 
-// указатель на открытый последовательный порт
-extern int siofd; // fd для работы с Последовательным портом
+// pointer to the opened serial port
+extern int siofd; // fd for working with the serial port
 
 
 //*************************************************
-//* Рассчет контрольной суммы командного пакета
+//* Calculate the checksum of the command packet
 //*************************************************
 void csum(unsigned char* buf, uint32_t len) {
 
@@ -35,7 +35,7 @@ buf[len+1]=csum&0xff;
 }
 
 //*************************************************
-//*   Отсылка командного пакета модему
+//*   Send a command packet to the modem
 //*************************************************
 int sendcmd(void* srcbuf, int len) {
 
@@ -43,26 +43,26 @@ unsigned char replybuf[1024];
 unsigned char cmdbuf[2048];
 unsigned int replylen;
 
-// локальная копия командного буфера
+// local copy of the command buffer
 memcpy(cmdbuf,srcbuf,len);
 
-// добавляем в нее контрольную сумму
+// add the checksum to it
 csum(cmdbuf,len);
 
-// отсылка команды
+// sending the command
 write(siofd,cmdbuf,len+2);  
 tcdrain(siofd);
 
-// читаем ответ
+// read the response
 replylen=read(siofd,replybuf,1024);
 
-if (replylen == 0) return 0;     // пустой ответ
-if (replybuf[0] == 0xaa) return 1; // правильный ответ
+if (replylen == 0) return 0;     // empty response
+if (replybuf[0] == 0xaa) return 1; // correct response
 return 0;
 }
 
 //*************************************
-//* Поиск linux-ядра в образе раздела
+//* Search for the linux kernel in the partition image
 //*************************************
 int locate_kernel(uint8_t* pbuf, uint32_t size) {
   
@@ -75,11 +75,11 @@ return 0;
 }
 
 //*********************************************
-//* Поиск таблицы разделов в загрузчике 
+//* Search for the partition table in the bootloader 
 //*********************************************
 uint32_t find_ptable(uint8_t* buf, uint32_t size) {
 
-// сигнатура заголовка таблицы  
+// table header signature  
 const uint8_t headmagic[16]={0x70, 0x54, 0x61, 0x62, 0x6c, 0x65, 0x48, 0x65, 0x61, 0x64, 0x00, 0x00, 0x00, 0x00, 0x00, 0x80};  
 uint32_t off;
 
@@ -91,7 +91,7 @@ return 0;
 
 
 //***************************************
-//* Патч таблицы разделов
+//* Patch the partition table
 //***************************************
 int ptable_patch(char* filename, uint8_t* pbuf[], struct lhead* part) {
 
@@ -101,29 +101,29 @@ char ptbuf[0x800];
 
 in=fopen(filename,"r");
 if (in == 0) {
-  QMessageBox::critical(0,"Ошибка","Ошибка открытия файла");
+  QMessageBox::critical(0,"Error","File open error");
   return 0;
 }
 
-// загружаем файл в буфер
+// load the file into the buffer
 fsize=fread(ptbuf,1,0x800,in);
 fclose(in);
 if (fsize != 0x800) {
-  QMessageBox::critical(0,"Ошибка","Слишком короткий файл");
+  QMessageBox::critical(0,"Error","File is too short");
   return 0;
 }  
 if (strncmp((char*)ptbuf,"pTableHead",10) != 0) {
-  QMessageBox::critical(0,"Ошибка","Файл не является таблицей разделов");
+  QMessageBox::critical(0,"Error","The file is not a partition table");
   return 0;
 }  
 
-// ищем таблицу разделов внутри загрузчика
+// search for the partition table inside the bootloader
 ptoff=find_ptable(pbuf[1], part[1].size);
 if (ptoff == 0) {
-  QMessageBox::critical(0,"Ошибка","В загрузчике на найдена встроенная таблица разделов");
+  QMessageBox::critical(0,"Error","No built-in partition table found in the bootloader");
   return 0;
 }  
-// замещаем таблицу разделов
+// replace the partition table
 memcpy(pbuf[1]+ptoff,ptbuf,0x800);
 return 1;
 }
@@ -131,27 +131,27 @@ return 1;
 
 
 //***************************************
-//* Выбор файла загрузчика
+//* Select the bootloader file
 //***************************************
 void usbldialog::browse() {
 
 QString name;  
-name=QFileDialog::getOpenFileName(this,"Выбор файла загрузчика",".","usbloader (*.bin);;All files (*.*)");
+name=QFileDialog::getOpenFileName(this,"Select bootloader file",".","usbloader (*.bin);;All files (*.*)");
 fname->setText(name);
 }
 
 //***************************************
-//* Выбор файла таблицы разделов
+//* Select the partition table file
 //***************************************
 void usbldialog::ptbrowse() {
 
 QString name;  
-name=QFileDialog::getOpenFileName(this,"Выбор файла таблицы разделов",".","usbloader (*.bin);;All files (*.*)");
+name=QFileDialog::getOpenFileName(this,"Select partition table file",".","usbloader (*.bin);;All files (*.*)");
 ptfname->setText(name);
 }
 
 //***************************************
-//* Очистка имени файла таблицы разделов
+//* Clear the partition table file name
 //***************************************
 void usbldialog::ptclear() {
 
@@ -159,27 +159,27 @@ ptfname->setText("");
 }
 
 //***************************************
-// fastboot-патч
+// fastboot patch
 //***************************************
 int fastboot_only(uint8_t* pbuf[], struct lhead* part) {
 
-int koff;  // смещение до ANDROID-заголовка
+int koff;  // offset to the ANDROID header
 
 koff=locate_kernel(pbuf[1],part[1].size);
 if (koff != 0) {
-      *(pbuf[1]+koff)=0x55; // патч сигнатуры
-      part[1].size=koff+8; // обрезаем раздел до начала ядра
+      *(pbuf[1]+koff)=0x55; // signature patch
+      part[1].size=koff+8; // trim the partition to the start of the kernel
       return 1;
 }
 
-QMessageBox::critical(0,"Ошибка"," В загрузчике нет ANDROID-компонента - fastboot-загрузка невозможна");
+QMessageBox::critical(0,"Error"," No ANDROID component in the bootloader - fastboot loading is impossible");
 return 0;
   
 }
 
 
 //***************************************
-//* Отправка заголовка компонента
+//* Send the component header
 //***************************************
 int start_part(uint32_t size,uint32_t adr,uint8_t lmode) {
   
@@ -199,11 +199,11 @@ return sendcmd(&cmdhead,sizeof(cmdhead));
   
     
 //***************************************
-//* Отправка пакета данных
+//* Send a data packet
 //***************************************
 int send_data_packet(uint32_t pktcount, uint8_t* databuf, uint32_t datasize) {
 
-// образ пакета
+// packet image
 struct __attribute__ ((__packed__)) {
  uint8_t cmd=0xda; 
  uint8_t count;
@@ -220,7 +220,7 @@ return sendcmd(&cmddata,datasize+3);
 
 
 //***************************************
-//* Закрытие потока данных компонента
+//* Close the component data stream
 //***************************************
 int close_part(uint32_t pktcount) {
 
@@ -230,7 +230,7 @@ struct __attribute__ ((__packed__)) {
  uint8_t rcount;
 } cmdeod; 
   
-// Фрмируем пакет конца данных
+// Build the end-of-data packet
 cmdeod.count=pktcount&0xff;;
 cmdeod.rcount=(~pktcount)&0xff;
 
@@ -238,31 +238,31 @@ return sendcmd(&cmdeod,sizeof(cmdeod));
 }
 
 //***************************************
-//* Запуск загрузки
+//* Start loading
 //***************************************
 void usbload() {
 
-// хранилище каталога компонентов загрузчика
+// storage for the bootloader component directory
 struct lhead part[5];
 
-// массив буферов для загрузки компонентов
+// array of buffers for loading components
 uint8_t* pbuf[5]={0,0,0,0,0};
 
-uint16_t numparts; // число компонентов для загрузки
+uint16_t numparts; // number of components to load
   
 uint32_t bl,datasize,pktcount;
 uint32_t adr,i,fsize,totalsize=0,loadedsize=0;
 uint8_t c;
 int32_t res;
 int32_t pflag,fflag,bflag;
-// имена файлов - объявлены статическими и сохраняются при перезагрузке диалога
+// file names - declared static and preserved across dialog reloads
 static char filename[200]={0};
 static char ptfilename[200]={0};
 
 FILE* in;
 
 usbldialog* qd=new usbldialog;
-qd->setWindowTitle("Загрузка usbloader");
+qd->setWindowTitle("Loading usbloader");
 QVBoxLayout* vl=new QVBoxLayout(qd);
 
 QFont font;
@@ -277,7 +277,7 @@ lbl1->setStyleSheet("QLabel { color : blue; }");
 
 vl->addWidget(lbl1,4,Qt::AlignHCenter);
 
-// вложенный lm для файлселекторов
+// nested lm for the file selectors
 QGridLayout* gvl=new QGridLayout(0);
 vl->addLayout(gvl);
 
@@ -293,7 +293,7 @@ QToolButton* fselector = new QToolButton(qd);
 fselector->setIcon(QIcon(QApplication::style()->standardIcon(QStyle::SP_DirIcon))); 
 gvl->addWidget(fselector,0,2);
 
-QLabel* lbl3=new QLabel("Таблица разделов:");
+QLabel* lbl3=new QLabel("Partition table:");
 gvl->addWidget(lbl3,1,0);
 
 qd->ptfname=new QLineEdit(qd);
@@ -310,20 +310,20 @@ QToolButton* ptclear = new QToolButton(qd);
 ptclear->setIcon(QIcon(QApplication::style()->standardIcon(QStyle::SP_TrashIcon))); 
 gvl->addWidget(ptclear,1,3);
 
-// кнопки выбора режима загрузки
-QCheckBox* fbflag = new QCheckBox("Загрузка в режиме FASTBOOT",qd);
+// loading mode selection buttons
+QCheckBox* fbflag = new QCheckBox("Loading in FASTBOOT mode",qd);
 vl->addWidget(fbflag);
 
-QCheckBox* isbadflag= new QCheckBox("Отключить контроль дефектных блоков",qd);
+QCheckBox* isbadflag= new QCheckBox("Disable bad block checking",qd);
 vl->addWidget(isbadflag);
 
-QCheckBox* patchflag= new QCheckBox("Отключить патч eraseall (ОПАСНО!!!)",qd);
+QCheckBox* patchflag= new QCheckBox("Disable the eraseall patch (DANGEROUS!!!)",qd);
 vl->addWidget(patchflag);
 
 QDialogButtonBox* buttonBox = new QDialogButtonBox(qd);
 buttonBox->setOrientation(Qt::Horizontal);
-buttonBox->addButton("Отмена",QDialogButtonBox::RejectRole);
-buttonBox->addButton("Загрузка",QDialogButtonBox::AcceptRole);
+buttonBox->addButton("Cancel",QDialogButtonBox::RejectRole);
+buttonBox->addButton("Loading",QDialogButtonBox::AcceptRole);
 vl->addWidget(buttonBox,10,Qt::AlignHCenter);
 
 QObject::connect(buttonBox, SIGNAL(accepted()), qd, SLOT(accept()));
@@ -332,170 +332,170 @@ QObject::connect(fselector, SIGNAL(clicked()), qd, SLOT(browse()));
 QObject::connect(ptselector, SIGNAL(clicked()), qd, SLOT(ptbrowse()));
 QObject::connect(ptclear, SIGNAL(clicked()), qd, SLOT(ptclear()));
 
-// Запускаем диалог
+// Start the dialog
 res=qd->exec();
 
-// вынимаем данные из диалога
+// retrieve the data from the dialog
 fflag=fbflag->isChecked();
 pflag=patchflag->isChecked();
 bflag=isbadflag->isChecked();
 strcpy(filename,qd->fname->displayText().toLocal8Bit());
 strcpy(ptfilename,qd->ptfname->displayText().toLocal8Bit());
 
-// удаляем панель диалога
+// remove the dialog panel
 delete qd;
 
 if (res != QDialog::Accepted) return;
 
-//--------- Чтение загрузчика в память ---------------
+//--------- Read the bootloader into memory ---------------
 
-// открываем файл загрузчика
+// open the bootloader file
 in=fopen(filename,"r");
 if (in == 0) {
-  QMessageBox::critical(0,"Ошибка","Ошибка открыти файла");
+  QMessageBox::critical(0,"Error","File open error");
   return;
 }  
   
 
-// Прверяем сигнатуру usloader
+// Check the usloader signature
 fread(&i,1,4,in);
 if (i != 0x20000) {
-  QMessageBox::critical(0,"Ошибка","Файл не является загрузчиком usbloader");
+  QMessageBox::critical(0,"Error","The file is not a usbloader bootloader");
   fclose(in);
   return;
 }  
 
-// читаем заголовок загрузчика
-fseek(in,36,SEEK_SET); // начало каталога компонентов в файле
+// read the bootloader header
+fseek(in,36,SEEK_SET); // start of the component directory in the file
 
 fread(&part,sizeof(part),1,in);
 
-// Ищем конец каталога компонентов
+// Find the end of the component directory
 for (i=0;i<5;i++) {
   if (part[i].lmode == 0) break;
 }
 numparts=i;
 
-// Загружаем компоненты в память
+// Load the components into memory
 for(i=0;i<numparts;i++) {
- // встаем на начало образа компонента
+ // move to the start of the component image
  fseek(in,part[i].offset,SEEK_SET);
- // освобождаем предыдущий распределенный буфер
+ // free the previously allocated buffer
  if (pbuf[i] != 0) {
    free(pbuf[i]);
    pbuf[i]=0;
  }  
- // читаем в буфер весь компонент
+ // read the whole component into the buffer
  pbuf[i]=(uint8_t*)malloc(part[i].size);
  fsize=fread(pbuf[i],1,part[i].size,in);
  if (part[i].size != fsize) {
-      QMessageBox::critical(0,"Ошибка","Неожиданный конец файла");
+      QMessageBox::critical(0,"Error","Unexpected end of file");
       fclose(in);
       return;
  }
- // общий размер загрузчика
+ // total bootloader size
  totalsize+=part[i].size;
 }
 
 fclose(in);
 
-// делаем fastboot-патч
+// apply the fastboot patch
 if (fflag) {
   if (!fastboot_only(pbuf,part)) return;
 }  
 
-// ERASE-патч
+// ERASE patch
 if (!pflag) {
   res=pv7r2(pbuf[1], part[1].size)+ pv7r11(pbuf[1], part[1].size) + pv7r1(pbuf[1], part[1].size) + pv7r22(pbuf[1], part[1].size) + pv7r22_2(pbuf[1], part[1].size);
   if (res == 0)  {
-   QMessageBox::critical(0,"Ошибка","Не найдена сигнатура патча, загрузка не выполняется");
+   QMessageBox::critical(0,"Error","Patch signature not found, loading is not performed");
    return;
   }  
 }  
 
-// isbad-патч
+// isbad patch
 if (bflag) {
   res=perasebad(pbuf[1], part[1].size);
   if (res == 0)  {
-   QMessageBox::critical(0,"Ошибка","Не найдена сигнатура BAD ERASE, загрузка не выполняется");
+   QMessageBox::critical(0,"Error","BAD ERASE signature not found, loading is not performed");
    return;
   }  
 }  
 
 
-// Замещаем таблицу разделов
+// Replace the partition table
 if (strlen(ptfilename) != 0) {
  if (!ptable_patch(ptfilename, pbuf, part)) return;
 } 
 
 //-------------------------------------------------------------------  
-// Настройка SIO
+// SIO configuration
 if (!open_port())  {
-  QMessageBox::critical(0,"Ошибка","Последовательный порт не открывается");
+  QMessageBox::critical(0,"Error","The serial port cannot be opened");
   return;
 }  
 
 
-// Проверяем загрузочный порт
+// Check the boot port
 c=0;
-write(siofd,"A",1);   // отправляем произвольный байт в порт
+write(siofd,"A",1);   // send an arbitrary byte to the port
 bl=read(siofd,&c,1);
-// ответ должен быть U (0x55)
+// the response must be U (0x55)
 if (c != 0x55) {
-  QMessageBox::critical(0,"Ошибка","Последовательный порт не находится в режиме USB Boot");
+  QMessageBox::critical(0,"Error","The serial port is not in USB Boot mode");
   close_port();
   return;
 }  
 
 
-// Формируем панель индикаторов
+// Build the indicator panel
 QDialog* ind=new QDialog;
 QFormLayout* lmf=new QFormLayout(ind);
 
 QProgressBar* partbar = new QProgressBar(ind);
 partbar->setValue(0);
-lmf->addRow("Раздел:",partbar);
+lmf->addRow("Partition:",partbar);
 
 QProgressBar* totalbar = new QProgressBar(ind);
 totalbar->setValue(0);
-lmf->addRow("Всего:",totalbar);
+lmf->addRow("Total:",totalbar);
 
 ind->show();
 
-// главный цикл загрузки - загружаем все блоки, найденные в заголовке
+// main loading loop - load all blocks found in the header
 
 for(bl=0;bl<numparts;bl++) {
 
   
- // стартовый пакет  
+ // start packet  
  if (!start_part(part[bl].size,part[bl].adr,part[bl].lmode)) {
-   QMessageBox::critical(0,"Ошибка","Модем отверг заголовок компонента");
+   QMessageBox::critical(0,"Error","The modem rejected the component header");
    goto leave;
  }  
 
-  // Цикл поблочной загрузки данных
+  // Block-by-block data loading loop
   datasize=1024;
   pktcount=1;
   for(adr=0;adr<part[bl].size;adr+=1024) {
-    // проверка на последний блок компонента
+    // check for the last block of the component
     if ((adr+1024)>=part[bl].size) datasize=part[bl].size-adr; 
      
-    // обновляем прогрессбар блоков 
-    partbar->setValue(adr*100/part[bl].size);            // для раздела
-    totalbar->setValue((loadedsize+adr)*100/totalsize);  // общий
+    // update the block progress bar 
+    partbar->setValue(adr*100/part[bl].size);            // for the partition
+    totalbar->setValue((loadedsize+adr)*100/totalsize);  // common
     QCoreApplication::processEvents();
     
     if (!send_data_packet(pktcount++,(uint8_t*)(pbuf[bl]+adr),datasize)) {
-      QMessageBox::critical(0,"Ошибка","Модем отверг пакет данных");
+      QMessageBox::critical(0,"Error","The modem rejected the data packet");
       goto leave;
     }  
   }
-  // обновляем размер уже загруженных данных
+  // update the size of the already loaded data
   loadedsize+=part[bl].size;
 
 
   if (!close_part(pktcount)) {
-      QMessageBox::critical(0,"Ошибка","Модем отверг команду окончания компонента");
+      QMessageBox::critical(0,"Error","The modem rejected the component end command");
       goto leave;
     }  
 } 
@@ -504,7 +504,7 @@ totalbar->setValue(100);
 partbar->setValue(100);
 QCoreApplication::processEvents();
       
-QMessageBox::information(0,"ОК","Загрузка окончена");
+QMessageBox::information(0,"OK","Loading finished");
 
 leave:
 close_port();

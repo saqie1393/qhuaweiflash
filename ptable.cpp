@@ -1,4 +1,4 @@
-//Процедуры работы с таблицей разделов
+//Partition table routines
 
 #include <QtWidgets>
 #include <stdio.h>
@@ -15,7 +15,7 @@ void fdirlist(int np);
 void set_modified();
 
 //******************************************************
-//*  поиск символического имени раздела по его коду
+//*  find the symbolic partition name by its code
 //******************************************************
 
 void  find_pname(unsigned int id,unsigned char* pname, enum parttypes* ptype) {
@@ -26,7 +26,7 @@ struct  pcl{
   uint32_t code;
   enum parttypes type;
 } pcodes[]={ 
-//  --- имя ---       Part ID     тип    
+//  --- name ---      Part ID     type    
   {"M3Boot",          0x20000    ,part_bin}, 
   {"Ptable"          ,0x10000    ,part_ptable}, 
   {"M3Boot_R11"      ,0x200000   ,part_bin}, 
@@ -87,11 +87,11 @@ for(j=0;pcodes[j].code != 0;j++) {
   }  
 }
 if (pcodes[j].code != 0) { 
-    strcpy((char*)pname,pcodes[j].name); // имя найдено - копируем его в структуру
+    strcpy((char*)pname,pcodes[j].name); // name found - copy it into the structure
     *ptype=pcodes[j].type;
 }    
 else {
-    sprintf((char*)pname,"U%08x",id); // имя не найдено - подставляем псевдоимя Uxxxxxxxx в тупоконечном формате
+    sprintf((char*)pname,"U%08x",id); // name not found - substitute a pseudo-name Uxxxxxxxx in big-endian format
     *ptype=part_bin;
 }    
 }
@@ -99,11 +99,11 @@ else {
 
 
 //****************************************************
-//* Получение описания типа прошивки по коду
+//* Get the firmware type description by code
 //****************************************************
 char* fw_description(uint8_t code) {
   
-// таблица типов подписей
+// signature type table
 char* fwtypes[]={
 "00-UNKNOWN",        // 0
 "01-ONLY_FW",        // 1
@@ -119,10 +119,10 @@ return fwtypes[code&0x7];
 }
 
 //*******************************************************************
-//* Извлечение раздела из файла и добавление его в таблицу разделов
+//* Extract a partition from a file and add it to the partition table
 //*
-//  in - входной файл прошивки
-//  Позиция в файле соответствует началу заголовка раздела
+//  in - input firmware file
+//  The file position corresponds to the start of the partition header
 //*******************************************************************
 void ptable_list::extract(FILE* in)  {
 
@@ -134,80 +134,80 @@ uint8_t* zbuf;
 long unsigned int zlen;
 int res;
 
-// читаем заголовок в структуру
-fread(&table[npart].hd,1,sizeof(pheader),in); // заголовок
+// read the header into the structure
+fread(&table[npart].hd,1,sizeof(pheader),in); // header
 
-//  Ищем символическое имя раздела по таблице 
+//  Look up the symbolic partition name in the table 
 find_pname(code(npart),table[npart].pname,&table[npart].ptype);
 
-// загружаем блок контрольных сумм
-table[npart].csumblock=0;  // пока блок не создан
-crcblock=(uint16_t*)malloc(crcsize(npart)); // выделяем временную память под загружаемый блок
+// load the checksum block
+table[npart].csumblock=0;  // while the block has not been created
+crcblock=(uint16_t*)malloc(crcsize(npart)); // allocate temporary memory for the block being loaded
 crcblocksize=crcsize(npart);
 fread(crcblock,1,crcblocksize,in);
 
-// загружаем образ раздела
+// load the partition image
 table[npart].pimage=(uint8_t*)malloc(psize(npart));
 fread(table[npart].pimage,1,psize(npart),in);
 
-// проверяем CRC заголовка
+// verify the header CRC
 hcrc=table[npart].hd.crc;
-table[npart].hd.crc=0;  // старая CRC в рассчете не учитывается
+table[npart].hd.crc=0;  // the old CRC is not taken into account in the calculation
 crc=crc16((uint8_t*)&table[npart].hd,sizeof(pheader));
 if (crc != hcrc) {
-    str.sprintf("Раздел %s (%02x) - ошибка контрольной суммы заголовка",table[npart].pname,code(npart)>>16);
-    QMessageBox::warning(0,"Ошибка CRC",str);
+    str.sprintf("Partition %s (%02x) - header checksum error",table[npart].pname,code(npart)>>16);
+    QMessageBox::warning(0,"CRC error",str);
 }  
-table[npart].hd.crc=crc;  // восстанавливаем CRC
+table[npart].hd.crc=crc;  // restore the CRC
 
-// вычисляем и проверяем CRC раздела
+// compute and verify the partition CRC
 calc_crc16(npart);
 if (crcblocksize != crcsize(npart)) {
-    str.sprintf("Раздел %s (%02x) - неправильный размер блока контрольных сумм",table[npart].pname,code(npart)>>16);
-    QMessageBox::warning(0,"Ошибка CRC",str);
+    str.sprintf("Partition %s (%02x) - invalid checksum block size",table[npart].pname,code(npart)>>16);
+    QMessageBox::warning(0,"CRC error",str);
 }  
   
 else if (memcmp(crcblock,table[npart].csumblock,crcblocksize) != 0) {
-    str.sprintf("Раздел %s (%02x) - неправильная блочная контрольная сумма",table[npart].pname,code(npart)>>16);
-    QMessageBox::warning(0,"Ошибка CRC",str);
+    str.sprintf("Partition %s (%02x) - invalid block checksum",table[npart].pname,code(npart)>>16);
+    QMessageBox::warning(0,"CRC error",str);
 }  
   
 free(crcblock);
 
-// Определение zlib-сжатия
+// Detect zlib compression
 
 table[npart].zflag=0; 
 
 if ((*(uint16_t*)table[npart].pimage) == 0xda78) {
-  table[npart].zflag=table[npart].hd.psize;  // сохраняем сжатый размер 
+  table[npart].zflag=table[npart].hd.psize;  // save the compressed size 
   zlen=52428800;
-  zbuf=(uint8_t*)malloc(zlen);  // буфер в 50М
-  // распаковываем образ раздела
+  zbuf=(uint8_t*)malloc(zlen);  // 50M buffer
+  // unpack the partition image
   res=uncompress (zbuf, &zlen, table[npart].pimage, table[npart].hd.psize);
   if (res != Z_OK) {
-    printf("\n! Ошибка распаковки раздела %s (%02x)\n",table[npart].pname,table[npart].hd.code>>16);
+    printf("\n! Error unpacking partition %s (%02x)\n",table[npart].pname,table[npart].hd.code>>16);
     exit(0);
   }
-  // создаем новый буфер образа раздела и копируем в него рапаковынные данные
+  // create a new partition image buffer and copy the unpacked data into it
   free(table[npart].pimage);
   table[npart].pimage=(uint8_t*)malloc(zlen);
   memcpy(table[npart].pimage,zbuf,zlen);
   table[npart].hd.psize=zlen;
   free(zbuf);
-  // перерассчитываем контрольные суммы
+  // recompute the checksums
   calc_crc16(npart);
 //   table[npart].hd.crc=crc16((uint8_t*)&table[npart].hd,sizeof(struct pheader));
 }
 
-// продвигаем счетчик разделов
+// advance the partition counter
 npart++;
-// отъезжаем, если надо, вперед на границу слова
+// seek forward, if needed, to the word boundary
 res=ftell(in);
 if ((res&3) != 0) fseek(in,(res+4)&(~3),SEEK_SET);
 }
 
 //*******************************************************
-//* Очистка таблицы разделов
+//* Clear the partition table
 //*******************************************************
 void ptable_list::clear() {
 
@@ -221,26 +221,26 @@ npart=0;
 
 
 //*******************************************************
-//*  Поиск разделов в файле прошивки
+//*  Search for partitions in the firmware file
 //* 
-//* возвращает число найденных разделов
+//* returns the number of partitions found
 //*******************************************************
 void ptable_list::findparts(FILE* in) {
 
 
-const unsigned int dpattern=0xa55aaa55; // Маркер начала заголовка раздела   
+const unsigned int dpattern=0xa55aaa55; // Marker of the partition header start   
 unsigned int i;
 uint8_t percent,oldpercent=0;
 uint32_t filesize;
 
-// буфер префикса BIN-файла
+// BIN file prefix buffer
 uint8_t prefix[0x5c];
 
-// Создаем панель диалога прогресс-бара
+// Create the progress bar dialog panel
 QWidget* pb=new QWidget();
 QVBoxLayout* lm=new QVBoxLayout(pb);
 
-QLabel* label = new QLabel("Поиск и загрузка разделов",pb);
+QLabel* label = new QLabel("Searching and loading partitions",pb);
 QFont font;
 font.setPointSize(14);
 font.setBold(true);
@@ -254,14 +254,14 @@ lm->addWidget(fbar);
 
 pb->show();
 
-// получаем размер файла
+// get the file size
 fseek(in,0,SEEK_END);
 filesize=ftell(in);
 rewind(in);
 
-// поиск начала цепочки разделов в файле
+// search for the start of the partition chain in the file
 while (fread(&i,1,4,in) == 4) {
-  // обновление индикатора
+  // indicator update
   percent=ftell(in)*100/filesize;
   if (percent>oldpercent) {
    fbar->setValue(percent);
@@ -269,47 +269,47 @@ while (fread(&i,1,4,in) == 4) {
    oldpercent=percent;
   } 
 
-  if (i == dpattern) break; // найден маркер
+  if (i == dpattern) break; // marker found
 }
 if (feof(in)) {
-  QMessageBox::critical(0,"Ошибка"," В файле не найдены разделы - файл не содержит образа прошивки");
+  QMessageBox::critical(0,"Error"," No partitions found in the file - the file does not contain a firmware image");
     exit(0);
 }  
 
-// текущая позиция в файле должна быть не ближе 0x60 от начала - размер заголовка всего файла
+// the current file position must be no closer than 0x60 from the start - the size of the whole file header
 if (ftell(in)<0x60) {
-    QMessageBox::critical(0,"Ошибка","Заголовок файла имеет неправильный размер");
+    QMessageBox::critical(0,"Error","The file header has an invalid size");
     exit(0);
 }    
-fseek(in,-0x60,SEEK_CUR); // отъезжаем на начало BIN-файла
-// вынимаем префикс
+fseek(in,-0x60,SEEK_CUR); // seek back to the start of the BIN file
+// retrieve the prefix
 fread(prefix,0x5c,1,in);
 if (dload_id == -1) {
-  // Для первого загруженного файла вынимаем тип прошивки
+  // For the first loaded file, retrieve the firmware type
   dload_id=prefix[0];
-  // если принудительно dload_id не установлен - выбираем его из заголовка
+  // if dload_id was not forced, take it from the header
   if (dload_id > 0xf) {
-    QMessageBox::critical(0,"Ошибка","Неверный код типа прошивки (dload_id) в заголовке");
-    printf("\n Неверный код типа прошивки (dload_id) в заголовке - %x",dload_id);
+    QMessageBox::critical(0,"Error","Invalid firmware type code (dload_id) in the header");
+    printf("\n Invalid firmware type code (dload_id) in the header - %x",dload_id);
     exit(0);
   }
-  dload_id&=7; // удаляем бит наличия подписи
-  printf("\n Код файла прошивки: %x (%s)",dload_id,fw_description(dload_id));
+  dload_id&=7; // remove the signature-present bit
+  printf("\n Firmware file code: %x (%s)",dload_id,fw_description(dload_id));
 }
 
-// Поиск разделов
+// Search for partitions
 do {
-  // обновление индикатора
+  // indicator update
   percent=ftell(in)*100/filesize;
   if (percent>oldpercent) {
    fbar->setValue(percent);
    QCoreApplication::processEvents();
    oldpercent=percent;
   } 
-  if (fread(&i,1,4,in) != 4) break; // конец файла
-  if (i != dpattern) break;         // образец не найден - конец цепочки разделов
-  fseek(in,-4,SEEK_CUR);            // отъезжаем назад, на начало заголовка
-  extract(in);                      // извлекаем раздел
+  if (fread(&i,1,4,in) != 4) break; // end of file
+  if (i != dpattern) break;         // pattern not found - end of the partition chain
+  fseek(in,-4,SEEK_CUR);            // seek back to the start of the header
+  extract(in);                      // extract the partition
 } while(1);
 
 delete fbar;
@@ -319,35 +319,35 @@ delete pb;
 }
 
 //*******************************************************
-//*  Замена образа раздела на содержимое файла 
+//*  Replace the partition image with the file content 
 //*******************************************************
 void ptable_list::loadimage(int np, FILE* in) {
 
 uint32_t fsize;
 
-// определяем размер файла
+// determine the file size
 fseek(in,0,SEEK_END);
 fsize=ftell(in);
 rewind(in);
 
-// выделяем память под новый раздел
+// allocate memory for the new partition
 free(table[np].pimage);
 table[np].pimage=(uint8_t*)malloc(fsize);
 
-// читаем новый образ раздела
+// read the new partition image
 fread(table[np].pimage,1,fsize,in);
 
-// корректируем размер раздела в заголовке
+// adjust the partition size in the header
 table[np].hd.psize=fsize;
-// перевычисляем блочную crc16
+// recompute the block crc16
 calc_crc16(np);
 fclose(in);
-// устанавливаем признак модификации данных
+// set the data modification flag
 set_modified();
 }
 
 //*******************************************************
-//* Запись полного образа раздела в файл
+//* Write the full partition image to a file
 //*******************************************************
 void ptable_list::save_part(int np,FILE* out,bool zflag) {
  
@@ -356,26 +356,26 @@ uint8_t pad=0;
 long unsigned int clen;
 
 
-struct ptb_t origpt=table[np]; // сохраняем старый описатель раздела
+struct ptb_t origpt=table[np]; // save the old partition descriptor
 if (zflag) {
-  // сжатие образа раздела
+  // compression of the partition image
   table[np].pimage=(uint8_t*)malloc(table[np].hd.psize+64000);
   clen=table[np].hd.psize+64000;
   compress2(table[np].pimage,&clen,origpt.pimage,origpt.hd.psize,9); 
   table[np].hd.psize=clen;
   calc_crc16(np);
 }  
-fwrite(hptr(np),1,sizeof(pheader),out);   // заголовок
+fwrite(hptr(np),1,sizeof(pheader),out);   // header
 fwrite(table[np].csumblock,1,crcsize(np),out);  // crc
-fwrite(iptr(np),1,psize(np),out);   // тело
-// Выравнивание хвоста на границу слова
+fwrite(iptr(np),1,psize(np),out);   // body
+// Align the tail to a word boundary
 pos=ftell(out);
 if ((pos&3) != 0) {
-  cnt=4-(pos%4); // получаем число лишних байт;
-  for(i=0;i<cnt;i++) fwrite(&pad,1,1,out);  // записываем нули до границы слова
+  cnt=4-(pos%4); // get the number of extra bytes;
+  for(i=0;i<cnt;i++) fwrite(&pad,1,1,out);  // write zeros up to the word boundary
 }  
 if (zflag) {
-  // чистим буфера
+  // clear the buffers
   free(table[np].pimage);
   free(table[np].csumblock);
   table[np]=origpt;
@@ -386,7 +386,7 @@ if (zflag) {
 }
 
 //*******************************************************
-//*  Вычисление блочной контрольной суммы заголовка
+//*  Calculation of the header block checksum
 //*******************************************************
 void ptable_list::calc_hd_crc16(int n) { 
 
@@ -396,58 +396,58 @@ table[n].hd.crc=crc16((uint8_t*)hptr(n),sizeof(pheader));
 
 
 //*******************************************************
-//*  Вычисление блочной контрольной суммы раздела 
+//*  Calculation of the partition block checksum 
 //*******************************************************
 void ptable_list::calc_crc16(int n) {
   
-uint32_t csize; // размер блока сумм в 16-битных словах
-uint16_t* csblock;  // указатель на создаваемый блок
+uint32_t csize; // size of the checksum block in 16-bit words
+uint16_t* csblock;  // pointer to the block being created
 uint32_t off,len;
 uint32_t i;
-uint32_t blocksize=table[n].hd.blocksize; // размер блока, охватываемого суммой
+uint32_t blocksize=table[n].hd.blocksize; // size of the block covered by a checksum
 
-// определяем размер и создаем блок
+// determine the size and create the block
 csize=psize(n)/blocksize;
-if (psize(n)%blocksize != 0) csize++; // Это если размер образа не кратен blocksize
+if (psize(n)%blocksize != 0) csize++; // This is in case the image size is not a multiple of blocksize
 csblock=(uint16_t*)malloc(csize*2);
 
-// цикл вычисления сумм
+// checksum computation loop
 for (i=0;i<csize;i++) {
- off=i*blocksize; // смещение до текущего блока 
+ off=i*blocksize; // offset to the current block 
  len=blocksize;
- if ((psize(n)-off)<blocksize) len=psize(n)-off; // для последнего неполного блока 
+ if ((psize(n)-off)<blocksize) len=psize(n)-off; // for the last incomplete block 
  csblock[i]=crc16(iptr(n)+off,len);
 } 
-// вписываем параметры в заголовок
-if (table[n].csumblock != 0) free(table[n].csumblock); // уничтожаем старый блок, если он был
+// write the parameters into the header
+if (table[n].csumblock != 0) free(table[n].csumblock); // destroy the old block if there was one
 table[n].csumblock=csblock;
 table[n].hd.hdsize=csize*2+sizeof(pheader);
-// перевычисляем CRC заголовка
+// recompute the header CRC
 calc_hd_crc16(n);
   
 }
 
   
 //*******************************************************
-//* Удаление раздела
+//* Delete the partition
 //*******************************************************
 void ptable_list::delpart(int n) {
 
 int i;
-// освобождаем занятую память
+// free the allocated memory
 free(table[n].csumblock);
 free(table[n].pimage);
-// сдвигаем цепочку разделов вверх
+// shift the partition chain up
 for (i=n;i<index()-1;i++)  table[i]=table[i+1];
-// уменьшаем счетчик разделов
+// decrement the partition counter
 npart--;
-// устанавливаем признак модификации данных
+// set the data modification flag
 set_modified();
 }  
   
 
 //*******************************************************
-//* Перемещение раздела вверх
+//* Move the partition up
 //*******************************************************
 void ptable_list::moveup(int n) {
 
@@ -457,12 +457,12 @@ if (n == 0) return;
 tmp=table[n-1];
 table[n-1]=table[n];
 table[n]=tmp;
-// устанавливаем признак модификации данных
+// set the data modification flag
 set_modified();
 }
 
 //*******************************************************
-//* Перемещение раздела вниз
+//* Move the partition down
 //*******************************************************
 void ptable_list::movedown(int n) {
 
@@ -472,12 +472,12 @@ if (n == (npart-1)) return;
 tmp=table[n+1];
 table[n+1]=table[n];
 table[n]=tmp;
-// устанавливаем признак модификации данных
+// set the data modification flag
 set_modified();
 }
 
 //*******************************************************
-//* Замена образа раздела
+//* Replace the partition image
 //*******************************************************
 void ptable_list::replace(int n, uint8_t* data, uint32_t len) {
 
@@ -486,7 +486,7 @@ table[n].pimage=(uint8_t*)malloc(len);
 memcpy(table[n].pimage,data,len);
 table[n].hd.psize=len;
 calc_crc16(n);
-// устанавливаем признак модификации данных
+// set the data modification flag
 set_modified();
 }
 
