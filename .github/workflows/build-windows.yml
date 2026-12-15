@@ -40,10 +40,13 @@ jobs:
           find /mingw64 /ucrt64 -maxdepth 3 -name 'qmake*' 2>/dev/null || true
           echo "=== make candidates ==="
           ls -la /mingw64/bin/*make* 2>/dev/null || true
-          QMAKE="$(command -v qmake || find /mingw64 -name 'qmake.exe' 2>/dev/null | head -1)"
+          QMAKE="$(command -v qmake-qt5 || command -v qmake || find /mingw64 -name 'qmake-qt5.exe' -o -name 'qmake.exe' 2>/dev/null | head -1)"
           MK="$(command -v mingw32-make || command -v make)"
+          WDQ="$(command -v windeployqt-qt5 || command -v windeployqt || find /mingw64 -name 'windeployqt*.exe' 2>/dev/null | head -1)"
+          echo "found QMAKE=$QMAKE  MK=$MK  WDQ=$WDQ"
           echo "QMAKE=$QMAKE" | tee -a "$GITHUB_ENV"
           echo "MK=$MK" | tee -a "$GITHUB_ENV"
+          echo "WDQ=$WDQ" | tee -a "$GITHUB_ENV"
           echo "QTBIN=$(dirname "$QMAKE")" | tee -a "$GITHUB_ENV"
 
       - name: Build GUI (qhuaweiflash.exe)
@@ -67,8 +70,7 @@ jobs:
         run: |
           export PATH="/mingw64/bin:$PATH"
           cd dist
-          "$QTBIN/windeployqt.exe" --release --no-translations --no-system-d3d-compiler --no-opengl-sw qhuaweiflash.exe || \
-          windeployqt --release --no-translations --no-system-d3d-compiler --no-opengl-sw qhuaweiflash.exe || true
+          "$WDQ" --release --no-translations --no-system-d3d-compiler --no-opengl-sw qhuaweiflash.exe || true
           for d in Qt5Core Qt5Gui Qt5Widgets libgcc_s_seh-1 'libstdc++-6' libwinpthread-1 zlib1 libzstd libpng16-16 'libbz2-1' 'libharfbuzz-0' 'libfreetype-6' 'libglib-2.0-0' 'libintl-8' 'libpcre2-16-0' 'libiconv-2' 'libgraphite2' 'libpcre-1' 'libdouble-conversion' 'libicuin74' 'libicuuc74' 'libicudt74' 'libbrotlidec' 'libbrotlicommon'; do
             cp /mingw64/bin/$d.dll . 2>/dev/null || true
           done
