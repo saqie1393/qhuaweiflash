@@ -9,7 +9,7 @@ on:
       - 'claude/**'
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build-windows:
@@ -80,3 +80,22 @@ jobs:
         with:
           name: qhuaweiflash-Windows-x64
           path: dist
+
+      - name: Package zip
+        run: |
+          export PATH="/mingw64/bin:$PATH"
+          cd dist
+          powershell -Command "Compress-Archive -Path * -DestinationPath ../qhuaweiflash-Windows-x64.zip -Force"
+
+      - name: Publish to CI release (allowlisted download host)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="ci-windows-latest"
+          gh release delete "$TAG" --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag 2>/dev/null || true
+          gh release create "$TAG" qhuaweiflash-Windows-x64.zip \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "Windows CI build (latest)" \
+            --notes "Automated Windows x64 build of qhuaweiflash (GUI + CLI). Commit ${GITHUB_SHA}." \
+            --prerelease
