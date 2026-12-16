@@ -19,6 +19,7 @@
 //
 #include "fsbuild.h"
 #include <string.h>
+#include <stdlib.h>
 
 // ======================================================================
 //   small helpers
