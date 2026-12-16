@@ -34,13 +34,18 @@ void MainWindow::find_ports() {
 
 PortSelector->clear();
 #ifdef _WIN32
-// Probe COM1..COM32 and list the ones that can be opened
-for (int i=1;i<=32;i++) {
-  QString name=QString("COM%1").arg(i);
-  QString full="\\\\.\\"+name;
-  HANDLE h=CreateFileA(full.toLocal8Bit().constData(),
-                       GENERIC_READ|GENERIC_WRITE,0,NULL,OPEN_EXISTING,0,NULL);
-  if (h!=INVALID_HANDLE_VALUE) { CloseHandle(h); PortSelector->addItem(name); }
+// Enumerate every present COM port (COM1..COM256) with QueryDosDevice.
+// This does NOT open the port, so it also finds ports that are currently
+// busy (e.g. held by the Huawei driver) and never disturbs the device -
+// the earlier open-to-probe approach missed COMnn > 32 and skipped any
+// port that another process had open.
+{
+  char target[4096];
+  for (int i=1;i<=256;i++) {
+    QString name=QString("COM%1").arg(i);
+    if (QueryDosDeviceA(name.toLocal8Bit().constData(), target, sizeof(target)) != 0)
+      PortSelector->addItem(name);
+  }
 }
 #else
 QDir fdir("/dev");
