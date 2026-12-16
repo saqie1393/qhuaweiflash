@@ -180,21 +180,41 @@ free(crcblock);
 table[npart].zflag=0; 
 
 if ((*(uint16_t*)table[npart].pimage) == 0xda78) {
-  table[npart].zflag=table[npart].hd.psize;  // save the compressed size 
-  zlen=52428800;
-  zbuf=(uint8_t*)malloc(zlen);  // 50M buffer
-  // unpack the partition image
-  res=uncompress (zbuf, &zlen, table[npart].pimage, table[npart].hd.psize);
-  if (res != Z_OK) {
+  table[npart].zflag=table[npart].hd.psize;  // save the compressed size
+  // Unpack the partition image with a streaming inflate into a growing
+  // buffer. A fixed buffer used to overflow on big combined firmwares
+  // (e.g. a ~55 MB "Firmwares" partition), which aborted the whole load.
+  z_stream zs;
+  memset(&zs,0,sizeof(zs));
+  if (inflateInit(&zs) != Z_OK) {
     printf("\n! Error unpacking partition %s (%02x)\n",table[npart].pname,table[npart].hd.code>>16);
+    exit(0);
+  }
+  zs.next_in=(Bytef*)table[npart].pimage;
+  zs.avail_in=table[npart].hd.psize;
+  size_t cap=(size_t)table[npart].hd.psize*2 + (1<<20); // initial estimate
+  uint8_t* obuf=(uint8_t*)malloc(cap);
+  size_t total=0;
+  int zr;
+  do {
+    if (total==cap) { cap*=2; obuf=(uint8_t*)realloc(obuf,cap); }
+    zs.next_out=obuf+total;
+    zs.avail_out=cap-total;
+    zr=inflate(&zs,Z_NO_FLUSH);
+    total=cap-zs.avail_out;
+  } while (zr==Z_OK);
+  inflateEnd(&zs);
+  if (zr != Z_STREAM_END) {
+    printf("\n! Error unpacking partition %s (%02x)\n",table[npart].pname,table[npart].hd.code>>16);
+    free(obuf);
     exit(0);
   }
   // create a new partition image buffer and copy the unpacked data into it
   free(table[npart].pimage);
-  table[npart].pimage=(uint8_t*)malloc(zlen);
-  memcpy(table[npart].pimage,zbuf,zlen);
-  table[npart].hd.psize=zlen;
-  free(zbuf);
+  table[npart].pimage=(uint8_t*)malloc(total);
+  memcpy(table[npart].pimage,obuf,total);
+  table[npart].hd.psize=total;
+  free(obuf);
   // recompute the checksums
   calc_crc16(npart);
 //   table[npart].hd.crc=crc16((uint8_t*)&table[npart].hd,sizeof(struct pheader));
