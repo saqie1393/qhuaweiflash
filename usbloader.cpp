@@ -354,12 +354,18 @@ if (res != QDialog::Accepted) return;
 
 //--------- Read the bootloader into memory ---------------
 
+// make sure a usbloader file was actually selected
+if (strlen(filename) == 0) {
+  QMessageBox::critical(0,"Error","No usbloader file selected.\nClick the folder button next to \"usbloader:\" and choose the bootloader .bin for your device (e.g. usbloader-e5785.bin).");
+  return;
+}
+
 // open the bootloader file
 in=fopen(filename,"rb");
 if (in == 0) {
-  QMessageBox::critical(0,"Error","File open error");
+  QMessageBox::critical(0,"Error",QString("Cannot open usbloader file:\n%1").arg(filename));
   return;
-}  
+}
   
 
 // Check the usloader signature
