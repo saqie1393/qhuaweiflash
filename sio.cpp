@@ -49,11 +49,26 @@ int sio_write(const void* buf, int len) {
 #endif
 }
 
+#ifdef _WIN32
+// first-byte wait for the Win32 read poll (ms). The COM port is kept in
+// non-blocking mode (see open_port), so we poll here instead of letting
+// ReadFile block - a blocking per-byte timeout made every 1-byte reply
+// cost its full interval and crippled the usbloader upload speed.
+static DWORD sio_read_timeout_ms=3000;
+#endif
+
 int sio_read(void* buf, int len) {
 #ifdef _WIN32
-  DWORD n=0;
-  if (!ReadFile(hCom, buf, (DWORD)len, &n, NULL)) return 0;
-  return (int)n;
+  // POSIX read() semantics: return as soon as at least one byte is
+  // available (up to len), or 0 after sio_read_timeout_ms with nothing.
+  DWORD t0=GetTickCount();
+  for (;;) {
+    DWORD n=0;
+    ReadFile(hCom, buf, (DWORD)len, &n, NULL);  // non-blocking
+    if (n>0) return (int)n;
+    if (GetTickCount()-t0 >= sio_read_timeout_ms) return 0;
+    Sleep(1);
+  }
 #else
   return read(siofd, buf, len);
 #endif
@@ -202,12 +217,19 @@ replybuf[incount++]=c;
 
 // read a data array as a single block when handling command 03
 if (masslen != 0) {
- res=sio_read(replybuf+1,masslen-1);
+ // sio_read may return fewer bytes than requested (it returns as soon as
+ // data is available), so loop until the whole block has been collected.
+ res=0;
+ while (res < masslen-1) {
+   int r=sio_read(replybuf+1+res, masslen-1-res);
+   if (r <= 0) break;   // timed out - nothing more coming
+   res+=r;
+ }
  if (res != (masslen-1)) {
    printf("\nResponse from the modem is too short: %i bytes, expected %i bytes\n",res+1,masslen);
    dump(replybuf,res+1,0);
    return 0;
- }  
+ }
  incount+=masslen-1; // we already have masslen bytes in the buffer
 // printf("\n ------ it mass --------");
 // dump(replybuf,incount,0);
@@ -343,13 +365,18 @@ dcb.fInX=FALSE;
 dcb.fOutX=FALSE;
 SetCommState(hCom,&dcb);
 
+// Non-blocking reads: ReadFile returns immediately with whatever bytes
+// are already buffered. sio_read() polls on top of this. This matches
+// balong-usbdload and keeps the usbloader upload fast.
 COMMTIMEOUTS to;
 memset(&to,0,sizeof(to));
-to.ReadIntervalTimeout=50;
-to.ReadTotalTimeoutConstant=3000;   // ~ termios VTIME 30 (3.0 s)
+to.ReadIntervalTimeout=MAXDWORD;
+to.ReadTotalTimeoutConstant=0;
 to.ReadTotalTimeoutMultiplier=0;
-to.WriteTotalTimeoutConstant=2000;
+to.WriteTotalTimeoutConstant=0;
+to.WriteTotalTimeoutMultiplier=0;
 SetCommTimeouts(hCom,&to);
+sio_read_timeout_ms=3000;
 siofd=1;
 return 1;
 #else
@@ -389,12 +416,16 @@ siofd=0;
 void port_timeout(int timeout) {
 
 #ifdef _WIN32
+// Keep the port non-blocking; only adjust the first-byte wait used by
+// sio_read's poll loop. termios VTIME is in 0.1 s units, so timeout*100 ms.
+sio_read_timeout_ms=(DWORD)timeout*100;
 COMMTIMEOUTS to;
 memset(&to,0,sizeof(to));
-to.ReadIntervalTimeout=50;
-to.ReadTotalTimeoutConstant=(DWORD)timeout*100; // termios VTIME is in 0.1 s units
+to.ReadIntervalTimeout=MAXDWORD;
+to.ReadTotalTimeoutConstant=0;
 to.ReadTotalTimeoutMultiplier=0;
-to.WriteTotalTimeoutConstant=2000;
+to.WriteTotalTimeoutConstant=0;
+to.WriteTotalTimeoutMultiplier=0;
 if (hCom != INVALID_HANDLE_VALUE) SetCommTimeouts(hCom,&to);
 #else
 bzero(&sioparm, sizeof(sioparm)); // prepare the termios attributes block

@@ -556,17 +556,30 @@ if (c != 0x55) {
 
 // Build the indicator panel
 QDialog* ind=new QDialog;
+ind->setWindowTitle("Uploading usbloader to device");
+ind->setMinimumWidth(460);
 QFormLayout* lmf=new QFormLayout(ind);
+
+// status line telling the user what is happening right now
+QLabel* statuslbl = new QLabel("Preparing...",ind);
+QFont sf; sf.setBold(true);
+statuslbl->setFont(sf);
+lmf->addRow(statuslbl);
 
 QProgressBar* partbar = new QProgressBar(ind);
 partbar->setValue(0);
-lmf->addRow("Partition:",partbar);
+lmf->addRow("Component:",partbar);
 
 QProgressBar* totalbar = new QProgressBar(ind);
 totalbar->setValue(0);
 lmf->addRow("Total:",totalbar);
 
 ind->show();
+static const char* xnames[]={"None","V7R1","V7R11","V7R22","V7R5","V7R65","Balong 5000"};
+if (xflag>0 && xflag<=6) {
+  statuslbl->setText(QString("Applying secuboot bypass: %1 ...").arg(xnames[xflag]));
+  QCoreApplication::processEvents();
+}
 
 // Apply the secuboot bypass exploit (if one was selected) before the
 // upload begins. V7R65 (xflag==5) is special: it is injected mid-upload
@@ -583,12 +596,18 @@ switch (xflag) {
 
 for(bl=0;bl<numparts;bl++) {
 
-  
- // start packet  
+ // tell the user which component is being uploaded
+ statuslbl->setText(QString("Uploading %1  (0x%2, %3 KB)")
+                    .arg(bl==0?"raminit":"usbboot")
+                    .arg(part[bl].adr,0,16)
+                    .arg(part[bl].size/1024));
+ QCoreApplication::processEvents();
+
+ // start packet
  if (!start_part(part[bl].size,part[bl].adr,part[bl].lmode)) {
    QMessageBox::critical(0,"Error","The modem rejected the component header");
    goto leave;
- }  
+ }
 
   // Block-by-block data loading loop
   datasize=1024;
