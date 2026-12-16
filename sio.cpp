@@ -61,13 +61,19 @@ int sio_read(void* buf, int len) {
 #ifdef _WIN32
   // POSIX read() semantics: return as soon as at least one byte is
   // available (up to len), or 0 after sio_read_timeout_ms with nothing.
+  // Busy-poll first: Windows Sleep(1) actually idles ~15 ms (default
+  // timer granularity), which, multiplied by the thousands of one-byte
+  // replies in an upload, dominated the transfer time. The modem reply
+  // normally arrives within a couple of ms, so we spin for the first
+  // 20 ms and only yield the CPU once a reply is clearly late.
   DWORD t0=GetTickCount();
   for (;;) {
     DWORD n=0;
     ReadFile(hCom, buf, (DWORD)len, &n, NULL);  // non-blocking
     if (n>0) return (int)n;
-    if (GetTickCount()-t0 >= sio_read_timeout_ms) return 0;
-    Sleep(1);
+    DWORD el=GetTickCount()-t0;
+    if (el >= sio_read_timeout_ms) return 0;
+    if (el > 20) Sleep(1);
   }
 #else
   return read(siofd, buf, len);

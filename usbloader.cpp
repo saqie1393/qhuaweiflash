@@ -614,17 +614,21 @@ for(bl=0;bl<numparts;bl++) {
   pktcount=1;
   for(adr=0;adr<part[bl].size;adr+=1024) {
     // check for the last block of the component
-    if ((adr+1024)>=part[bl].size) datasize=part[bl].size-adr; 
-     
-    // update the block progress bar 
-    partbar->setValue(adr*100/part[bl].size);            // for the partition
-    totalbar->setValue((loadedsize+adr)*100/totalsize);  // common
-    QCoreApplication::processEvents();
-    
+    if ((adr+1024)>=part[bl].size) datasize=part[bl].size-adr;
+
+    // Refresh the UI only every 32 packets (~32 KB). Updating a progress
+    // bar and pumping the event loop on every 1 KB packet is slow in Qt
+    // and noticeably held back the upload.
+    if ((pktcount & 31)==0 || (adr+1024)>=part[bl].size) {
+      partbar->setValue(adr*100/part[bl].size);            // for the partition
+      totalbar->setValue((loadedsize+adr)*100/totalsize);  // common
+      QCoreApplication::processEvents();
+    }
+
     if (!send_data_packet(pktcount++,(uint8_t*)(pbuf[bl]+adr),datasize)) {
       QMessageBox::critical(0,"Error","The modem rejected the data packet");
       goto leave;
-    }  
+    }
   }
   // update the size of the already loaded data
   loadedsize+=part[bl].size;
