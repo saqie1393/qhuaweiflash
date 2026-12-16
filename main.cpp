@@ -4,6 +4,8 @@
 #include <stdio.h>
 #include <stdint.h>
 #include <time.h>
+#include <string.h>
+#include <zlib.h>
 #include "compat.h"
 #ifdef _WIN32
 #include <setupapi.h>
@@ -91,11 +93,87 @@ PortSelector->addItems(fdir.entryList((QStringList)"ttyUSB*",QDir::System,QDir::
 PortSelector->setCurrentIndex(0);
 }
 
+//*********************************************************
+//*  If 'in' is a ZIP archive (Huawei "-sec-ZIP" firmware),
+//*  extract its first member (the real .BIN) into a temp
+//*  file and return that. Otherwise return 'in' unchanged.
+//*********************************************************
+static FILE* maybe_unzip(FILE* in) {
+unsigned char lh[30];
+rewind(in);
+if (fread(lh,1,30,in)!=30) { rewind(in); return in; }
+// ZIP local file header signature "PK\x03\x04"
+if (!(lh[0]==0x50 && lh[1]==0x4b && lh[2]==0x03 && lh[3]==0x04)) { rewind(in); return in; }
+
+unsigned flags  = lh[6] | (lh[7]<<8);
+unsigned method = lh[8] | (lh[9]<<8);
+unsigned long csize = (unsigned long)lh[18]|((unsigned long)lh[19]<<8)|((unsigned long)lh[20]<<16)|((unsigned long)lh[21]<<24);
+unsigned fnlen = lh[26] | (lh[27]<<8);
+unsigned exlen = lh[28] | (lh[29]<<8);
+
+// Streaming archives store the sizes after the data (flag bit 3); we would
+// need the central directory for those - ask the user to unzip manually.
+if ((flags & 0x08) || csize==0) {
+  QMessageBox::critical(0,"Error","This firmware is a ZIP archive that this tool cannot unpack on the fly.\nPlease extract the .BIN from it and open that file.");
+  rewind(in); return in;
+}
+if (fseek(in,(long)(fnlen+exlen),SEEK_CUR)!=0) { rewind(in); return in; }
+
+FILE* out=tmpfile();
+if (!out) { rewind(in); return in; }
+bool ok=false;
+
+if (method==0) {
+  // stored - plain copy
+  unsigned char buf[65536];
+  unsigned long rem=csize;
+  ok=true;
+  while (rem>0) {
+    size_t want=rem<sizeof(buf)?rem:sizeof(buf);
+    size_t got=fread(buf,1,want,in);
+    if (got==0) { ok=false; break; }
+    fwrite(buf,1,got,out);
+    rem-=got;
+  }
+} else if (method==8) {
+  // raw DEFLATE
+  z_stream zs; memset(&zs,0,sizeof(zs));
+  if (inflateInit2(&zs,-15)==Z_OK) {
+    unsigned char inb[65536], outb[65536];
+    unsigned long rem=csize; int zret=Z_OK;
+    while (rem>0) {
+      size_t want=rem<sizeof(inb)?rem:sizeof(inb);
+      size_t got=fread(inb,1,want,in);
+      if (got==0) break;
+      rem-=got;
+      zs.next_in=inb; zs.avail_in=(uInt)got;
+      do {
+        zs.next_out=outb; zs.avail_out=sizeof(outb);
+        zret=inflate(&zs,Z_NO_FLUSH);
+        if (zret!=Z_OK && zret!=Z_STREAM_END && zret!=Z_BUF_ERROR) break;
+        size_t have=sizeof(outb)-zs.avail_out;
+        if (have) fwrite(outb,1,have,out);
+      } while (zs.avail_out==0);
+      if (zret==Z_STREAM_END) { ok=true; break; }
+      if (zret!=Z_OK && zret!=Z_BUF_ERROR) break;
+    }
+    inflateEnd(&zs);
+  }
+} else {
+  QMessageBox::critical(0,"Error",QString("Unsupported ZIP compression method %1.\nPlease extract the .BIN and open it.").arg(method));
+}
+
+if (!ok) { fclose(out); rewind(in); return in; }
+fflush(out); rewind(out);
+fclose(in);
+return out;
+}
+
 //*****************************************
 //*  Open the firmware file
 //*****************************************
 void MainWindow::OpenFwFile(QString filename) {
-  
+
 FILE* in;
 int idx;
 
@@ -106,7 +184,11 @@ in=fopen(filename.toLocal8Bit(),"rb");
 if (in == 0) {
   QMessageBox::critical(0,"Error","File open error");
   return;
-}  
+}
+
+// Huawei ships newer firmware as a "-sec-ZIP" archive; transparently
+// unpack the .BIN inside it so the user can open the .zip directly.
+in=maybe_unzip(in);
 
 // add the file to the recent list
 idx=recent.indexOf(filename); // search for duplicates
