@@ -20,6 +20,7 @@
 #include "fsbuild.h"
 #include <string.h>
 #include <stdlib.h>
+#include <zlib.h>
 
 // ======================================================================
 //   small helpers
@@ -224,11 +225,39 @@ static void j_fit_block(QByteArray& out, uint32_t nodelen)
     if (pos + padded > J_EB) out.append(QByteArray((int)(J_EB - pos), (char)0xFF));
 }
 
+#define J_COMPR_NONE 0
+#define J_COMPR_ZLIB 6
+
+// Try to zlib-compress one data chunk, exactly as the real app.img does: a
+// standard zlib stream (2-byte header + deflate + adler32). Keep the compressed
+// form only if it is actually smaller; otherwise store the chunk uncompressed.
+// On return `onflash`/`csize` are the bytes to write and the compr code is set.
+static uint8_t j_pack_chunk(const uint8_t* in, uint32_t dsize, QByteArray& onflash)
+{
+    if (dsize == 0) { onflash.clear(); return J_COMPR_NONE; }
+    uLongf clen = compressBound(dsize);
+    QByteArray tmp; tmp.resize((int)clen);
+    if (compress2((Bytef*)tmp.data(), &clen, (const Bytef*)in, dsize, 9) == Z_OK
+        && clen < dsize) {
+        tmp.resize((int)clen);
+        onflash = tmp;
+        return J_COMPR_ZLIB;
+    }
+    onflash = QByteArray((const char*)in, (int)dsize);   // incompressible
+    return J_COMPR_NONE;
+}
+
+// Write one inode node. `data`/`dsize` is the UNCOMPRESSED chunk; it is packed
+// here and written compressed when that is smaller (compr/csize set to match).
 static void j_write_inode(QByteArray& out, uint32_t ino, uint32_t ver, uint32_t mode,
                           uint32_t uid, uint32_t gid, uint32_t isize, uint32_t tstamp,
                           uint32_t offset, const uint8_t* data, uint32_t dsize)
 {
-    uint32_t totlen = 68 + dsize;
+    QByteArray onflash;
+    uint8_t compr = j_pack_chunk(data, dsize, onflash);
+    uint32_t csize = (uint32_t)onflash.size();
+
+    uint32_t totlen = 68 + csize;
     j_fit_block(out, totlen);
     uint8_t p[68];
     memset(p, 0, sizeof(p));
@@ -236,13 +265,13 @@ static void j_write_inode(QByteArray& out, uint32_t ino, uint32_t ver, uint32_t 
     wr32(p+12, ino);    wr32(p+16, ver);        wr32(p+20, mode);
     wr16(p+24, (uint16_t)uid); wr16(p+26, (uint16_t)gid);
     wr32(p+28, isize);  wr32(p+32, tstamp); wr32(p+36, tstamp); wr32(p+40, tstamp);
-    wr32(p+44, offset); wr32(p+48, dsize);  wr32(p+52, dsize);
-    p[56]=0; p[57]=0; wr16(p+58, 0);                  // compr=NONE, usercompr, flags
-    wr32(p+60, jcrc(0, data, (int)dsize));            // data_crc
+    wr32(p+44, offset); wr32(p+48, csize);  wr32(p+52, dsize);
+    p[56]=compr; p[57]=0; wr16(p+58, 0);              // compr, usercompr, flags
+    wr32(p+60, jcrc(0, onflash.constData(), (int)csize)); // data_crc (on-flash bytes)
     wr32(p+8,  jcrc(0, p, 8));                         // hdr_crc  (first 8 bytes)
     wr32(p+64, jcrc(0, p, 60));                        // node_crc (first 60 bytes)
     out.append((const char*)p, 68);
-    if (dsize) out.append((const char*)data, (int)dsize);
+    if (csize) out.append(onflash);
     j_pad4(out);
 }
 
