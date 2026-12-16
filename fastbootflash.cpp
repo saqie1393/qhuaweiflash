@@ -9,13 +9,23 @@
 enum { C_ERASE=0, C_FLASH=1, C_PART=2, C_FILE=3, C_NCOL=4 };
 
 // Known Balong fastboot partition names, offered in the Partition combo and used
-// to guess a partition from a file name.
+// to guess a partition from a file name.  The authoritative names come from the
+// on-NAND "PART" partition map read out of a real new-model bootloader
+// (H155 / B315-class); a few extra names from older models are kept too so the
+// combo still covers them.
 static const char* kParts[] = {
-  "m3boot","fastboot","fastbootbk","nvdload","nvsys","nvimg","nvbacklte",
-  "nvdefault","oeminfo","kernel","kernelbk","dts","dtsbk","m3image","m3imagebk",
-  "teeos","teeosbk","modem_fw","firmwares","logo","app","system","webui","online",
-  "userdata","wbdata","reserve3","om","databak","mobilelog",
-  "ptable","cdromiso","modemnvm",0
+  // boot loaders / binary code (each with its *bk backup)
+  "m3boot","fastboot","fastbootbk","kernel","kernelbk","dts","dtsbk",
+  "m3image","m3imagebk","teeos","teeosbk","trusted_fw","trusted_fwbk",
+  "logo","oeminfo",
+  // NV / calibration
+  "nvbacklte","nvdefault","nvimg","nvdload","nvcust","nvsys","modemnvm",
+  // filesystem / data
+  "modem_fw","firmwares","app","webui","system","online","openee",
+  "secdata","secbkdata","userdata","userbkdata","openeedata",
+  "om","mlog","mobilelog","wbdata","reserve3","databak",
+  // tables / misc
+  "ptable","cdromiso",0
 };
 
 static bool fb_in(const QString& part, const char** L)
@@ -35,10 +45,11 @@ static bool fb_def_flash(const QString& part)
 {
     QString p = part.toLower();
     static const char* noflash[] = {
-        "nvdload","nvimg","nvsys","nvbacklte","nvdefault","oeminfo","modemnvm",
-        "ptable","cdromiso","userdata","online","wbdata","reserve3","om",
-        "databak","mobilelog",0 };
+        "nvdload","nvimg","nvsys","nvbacklte","nvdefault","nvcust","oeminfo",
+        "modemnvm","ptable","cdromiso","online","openee","om","mlog",
+        "mobilelog","wbdata","reserve3",0 };
     if (p.endsWith("bk")) return false;          // backup partitions
+    if (p.contains("data")) return false;        // user/secure/ee data partitions
     return !fb_in(p, noflash);
 }
 
@@ -51,9 +62,9 @@ static bool fb_def_erase(const QString& part)
 {
     QString p = part.toLower();
     static const char* noerase[] = {
-        "nvbacklte","nvdefault","oeminfo","modemnvm","userdata","online",
-        "wbdata","reserve3","om","databak","mobilelog","webui","ptable",
-        "cdromiso",0 };
+        "nvbacklte","nvdefault","nvcust","oeminfo","modemnvm","online","openee",
+        "om","mlog","mobilelog","wbdata","reserve3","webui","ptable","cdromiso",0 };
+    if (p.contains("data")) return false;        // never wipe data partitions
     return !fb_in(p, noerase);
 }
 
@@ -308,7 +319,7 @@ void fastbootflash::load_from_firmware()
     // They have no file (erase needs none); a failed erase is non-fatal so a
     // model that lacks one simply skips it.
     const char* eonly[] = { "fastbootbk","kernelbk","dtsbk","m3imagebk",
-                            "teeosbk","nvimg","nvsys", 0 };
+                            "teeosbk","trusted_fwbk","nvimg","nvsys", 0 };
     int added_e = 0;
     for (int i=0; eonly[i]; i++) {
         if (have_row(eonly[i])) continue;
