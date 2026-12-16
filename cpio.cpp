@@ -17,6 +17,7 @@
 #include "cpio.h"
 #include "viewer.h"
 #include "hexfileviewer.h"
+#include "fsbuild.h"
 
 //*********************************************************************
 //* cpio editor class constructor
@@ -57,6 +58,14 @@ menu_edit->addAction(QIcon::fromTheme("folder-new"),"Create directory",this,SLOT
 menu_edit->addSeparator();
 menu_edit->addAction(QIcon::fromTheme("file-save"),"Save changes",this,SLOT(saveall()),QKeySequence("Ctrl+W"));
 
+// Raw Partition section - save the edited tree as a raw, header-less filesystem
+// image (no Huawei pheader) ready for "fastboot flash <partition> <image>"
+menu_raw = new QMenu("Raw Partition",menubar);
+menubar->addAction(menu_raw->menuAction());
+menu_raw->addAction(QIcon::fromTheme("document-save-as"),"Save as YAFFS2 (raw)",this,SLOT(save_yaffs2()),0);
+menu_raw->addAction(QIcon::fromTheme("document-save-as"),"Save as JFFS2 (raw, experimental)",this,SLOT(save_jffs2()),0);
+menu_raw->setEnabled(false);
+
 // Toolbar items
 toolbar->addAction(QIcon::fromTheme("go-up"),"Go up one level",this,SLOT(go_up()));
 toolbar->addAction(QIcon::fromTheme("document-save"),"Extract file",this,SLOT(extract_file()));
@@ -68,9 +77,13 @@ toolbar->addAction(QIcon(":/icon_edit.png"),"Text editor",this,SLOT(edit_file())
 toolbar->addSeparator();
 toolbar->addAction(QIcon::fromTheme("list-add"),"Add new file",this,SLOT(add_file()));
 toolbar->addAction(QIcon::fromTheme("folder-new"),"Create directory",this,SLOT(add_dir()));
+toolbar->addSeparator();
+toolbar->addAction(QIcon::fromTheme("document-save-as"),"Save as YAFFS2 (raw)",this,SLOT(save_yaffs2()));
+toolbar->addAction(QIcon::fromTheme("document-save-as"),"Save as JFFS2 (raw)",this,SLOT(save_jffs2()));
 toolbar->setEnabled(false);
 // disable access to the menu
 menu_edit->setEnabled(false);
+menu_raw->setEnabled(false);
 
 // load the entire cpio into lists
 uint8_t* iptr=pdata;  // pointer to the current position in the partition image
@@ -119,6 +132,7 @@ delete rootdir;
 
 // destroy the menu
 delete menu_edit;
+delete menu_raw;
 
 }
 
@@ -130,6 +144,7 @@ void cpioedit::menuenabler() {
   
 toolbar->setEnabled(true);
 menu_edit->setEnabled(true);
+menu_raw->setEnabled(true);
 // disconnect this slot - it has already fired and is no longer needed
 disconnect(cpiotable,0,this,SLOT(menuenabler()));
 }
@@ -138,9 +153,68 @@ disconnect(cpiotable,0,this,SLOT(menuenabler()));
 //* Save changes
 //*********************************************************************
 void cpioedit::saveall() {
-  
+
 repack_cpio();
 is_modified=false;
+}
+
+//*********************************************************************
+//* Raw Partition: save the current tree as a raw YAFFS2 image
+//*  (no Huawei header) for: fastboot flash <partition> <image>
+//*********************************************************************
+void cpioedit::save_yaffs2() {
+
+// NAND page size differs per model (some 2048, some 4096). Let the user pick.
+QStringList sizes; sizes << "2048 (most Balong models)" << "4096 (e.g. B315 and similar)";
+bool ok=false;
+QString sel=QInputDialog::getItem(this,"YAFFS2 page size",
+  "Select the NAND page size of the target device:\n"
+  "(if unsure, 2048 is the common one; some newer models use 4096)",
+  sizes,0,false,&ok);
+if (!ok) return;
+int pagesize = sel.startsWith("4096") ? 4096 : 2048;
+
+char* pn=(char*)ptable->name(pnum);
+QString def=QString("%1_%2.yaffs2").arg((pn && *pn)?pn:"partition").arg(pagesize);
+QString fn=QFileDialog::getSaveFileName(this,"Save as raw YAFFS2 image",def,"YAFFS2 image (*.yaffs2 *.img);;All files (*)");
+if (fn.isEmpty()) return;
+
+QString err;
+if (build_yaffs2(rootdir,fn,pagesize,err))
+  QMessageBox::information(this,"Raw Partition",
+    QString("YAFFS2 image written (page size %1):\n").arg(pagesize)+fn+
+    "\n\nFlash with:\n  fastboot flash <partition> \""+fn+"\"\n\n"
+    "Format: mkyaffs2 layout ("+QString::number(pagesize)+"-byte page + 16-byte tag).");
+else
+  QMessageBox::critical(this,"Raw Partition","Could not build YAFFS2 image:\n"+err);
+}
+
+//*********************************************************************
+//* Raw Partition: save the current tree as a raw JFFS2 image
+//*  (no Huawei header) - EXPERIMENTAL
+//*********************************************************************
+void cpioedit::save_jffs2() {
+
+QMessageBox::StandardButton r=QMessageBox::warning(this,"Raw Partition - JFFS2 (experimental)",
+  "The JFFS2 builder is EXPERIMENTAL and has not been verified on hardware.\n"
+  "Only flash the result to a partition you can recover (do NOT use it for a "
+  "partition you cannot restore).\n\nContinue?",
+  QMessageBox::Ok|QMessageBox::Cancel);
+if (r!=QMessageBox::Ok) return;
+
+char* pn=(char*)ptable->name(pnum);
+QString def=QString("%1.jffs2").arg((pn && *pn)?pn:"partition");
+QString fn=QFileDialog::getSaveFileName(this,"Save as raw JFFS2 image",def,"JFFS2 image (*.jffs2 *.img);;All files (*)");
+if (fn.isEmpty()) return;
+
+QString err;
+if (build_jffs2(rootdir,fn,err))
+  QMessageBox::information(this,"Raw Partition",
+    "JFFS2 image written (experimental):\n"+fn+
+    "\n\nFlash with:\n  fastboot flash <partition> \""+fn+"\"\n\n"
+    "Format: little-endian, 128K erase block, uncompressed.");
+else
+  QMessageBox::critical(this,"Raw Partition","Could not build JFFS2 image:\n"+err);
 }
 
 //*************************************************************

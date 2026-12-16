@@ -48,6 +48,7 @@ bool is_modified=false;
 
 QMenuBar* menubar;
 QMenu* menu_edit;
+QMenu* menu_raw;   // "Raw Partition" section: save tree as a raw FS image
 
 public:
 cpioedit(int xpnum,QMenuBar* mbar, QWidget* parent); 
@@ -68,6 +69,8 @@ void setModified() {is_modified=true;}  // setting the modification flag for the
 void saveall();
 void menuenabler();
 void go_up();
+void save_yaffs2();  // Raw Partition: repack current tree as a raw YAFFS2 image
+void save_jffs2();   // Raw Partition: repack current tree as a raw JFFS2 image
 };
 
 
