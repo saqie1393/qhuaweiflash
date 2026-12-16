@@ -60,7 +60,8 @@ show_dir(fs->root());
 }
 
 squashfsview::~squashfsview() {
-  if (fs) delete fs;   // frees whole node tree
+  if (fs) delete fs;      // frees whole node tree
+  delete menu_sq;         // remove our menu from the menu bar (else it piles up)
 }
 
 //*********************************************************************
