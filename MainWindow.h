@@ -5,6 +5,7 @@
 #include "nvdedit.h"
 #include "cpio.h"
 #include "squashfs.h"
+#include "fastbootflash.h"
 
 
 //******************************************************************************
@@ -61,6 +62,7 @@ QAction *Menu_Oper_flash;
 QAction *Menu_Oper_USBDload;
 QAction *Menu_Oper_Reboot;
 QAction *Menu_Oper_signinfo;
+QAction *Menu_Oper_fastboot;
 
 // Interface elements
 
@@ -132,8 +134,9 @@ void Menu_Part_EditHeader();
 void Disable_EditHeader();
 void HeaderChanged();
 void DataChanged();
-void Start_Flasher();  
-void Reboot_modem();  
+void Start_Flasher();
+void Reboot_modem();
+void Fastboot_flash();
 void usbdload();
 void find_ports();  
 void EnableMenu();

@@ -99,6 +99,20 @@ jobs:
           ls -R platforms styles imageformats 2>/dev/null || true
           test -f platforms/qwindows.dll || { echo "FATAL: platforms/qwindows.dll missing"; find /mingw64 /ucrt64 -name qwindows.dll 2>/dev/null; exit 1; }
 
+      - name: Bundle fastboot (Android platform-tools)
+        shell: bash
+        run: |
+          cd dist
+          curl -L -o pt.zip https://dl.google.com/android/repository/platform-tools-latest-windows.zip || \
+            curl -L -o pt.zip https://dl.google.com/android/repository/platform-tools_r35.0.2-windows.zip
+          powershell -Command "Expand-Archive -Path pt.zip -DestinationPath pt -Force"
+          cp pt/platform-tools/fastboot.exe       . 2>/dev/null || true
+          cp pt/platform-tools/AdbWinApi.dll       . 2>/dev/null || true
+          cp pt/platform-tools/AdbWinUsbApi.dll    . 2>/dev/null || true
+          rm -rf pt pt.zip
+          echo "=== fastboot bundled? ==="
+          ls -la fastboot.exe AdbWinApi.dll AdbWinUsbApi.dll 2>/dev/null || echo "WARNING: fastboot.exe not bundled (download failed)"
+
       - name: Upload Windows build (artifact)
         uses: actions/upload-artifact@v4
         with:

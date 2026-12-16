@@ -253,6 +253,10 @@ Menu_Oper_Reboot = new QAction("Reboot the modem",this);
 menu_oper->addAction(Menu_Oper_Reboot);
 menu_oper->addSeparator();
 
+Menu_Oper_fastboot = new QAction("Fastboot flash...",this);
+menu_oper->addAction(Menu_Oper_fastboot);
+menu_oper->addSeparator();
+
 Menu_Oper_signinfo = new QAction("Digital signature information",this);
 Menu_Oper_signinfo->setShortcut(QKeySequence("Alt+D"));
 Menu_Oper_signinfo->setEnabled(false);
@@ -274,6 +278,7 @@ connect(MoveDown, SIGNAL(triggered()), this, SLOT(Menu_Part_MoveDown()));
 connect(partlist, SIGNAL(currentRowChanged(int)), this, SLOT(Disable_EditHeader()));
 connect(Menu_Oper_flash, SIGNAL(triggered()), this, SLOT(Start_Flasher()));
 connect(Menu_Oper_Reboot, SIGNAL(triggered()), this, SLOT(Reboot_modem()));
+connect(Menu_Oper_fastboot, SIGNAL(triggered()), this, SLOT(Fastboot_flash()));
 connect(Menu_Oper_USBDload, SIGNAL(triggered()), this, SLOT(usbdload()));
 connect(setdate, SIGNAL(clicked()), this, SLOT(set_date()));
 connect(Menu_Oper_signinfo, SIGNAL(triggered()), this, SLOT(ShowSignInfo()));

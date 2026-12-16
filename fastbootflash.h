@@ -1,0 +1,59 @@
+//
+//  fastbootflash.h - in-app fastboot flashing panel.
+//
+//  Drives a bundled fastboot.exe (QProcess) to erase/flash device partitions,
+//  mirroring the manual "fastboot erase <p> / fastboot flash <p> <file>" flow.
+//  A table lists partitions with Erase/Flash tick boxes and the file to flash;
+//  rows are auto-filled from a scanned firmware folder and from the raw images
+//  the Raw Partition feature writes next to the program.
+//
+#ifndef _FASTBOOTFLASH_H
+#define _FASTBOOTFLASH_H
+
+#include <QtWidgets>
+
+// Directory (next to the executable) where the Raw Partition feature drops the
+// YAFFS2/JFFS2 images it builds, and where this panel looks for them.
+QString fb_rawdir();
+
+class fastbootflash : public QDialog {
+
+Q_OBJECT
+
+QString        fbexe;        // resolved path to fastboot(.exe)
+QLineEdit*     fbpath;       // shows/edits that path
+QTableWidget*  tbl;          // Erase | Flash | Partition | File
+QPlainTextEdit* logv;        // command output
+QCheckBox*     rebootchk;    // reboot when the whole run finishes
+QPushButton*   flashbtn;
+QPushButton*   detectbtn;
+
+QProcess*      proc = 0;
+QStringList    qargs;        // flattened queue: one entry = args joined by '\n'
+QStringList    qdesc;        // human description per step
+int            qidx = 0;
+bool           running = false;
+
+QString find_fastboot();
+QString guess_part(const QString& filename);
+void    add_row(bool erase, bool flash, const QString& part, const QString& file);
+void    populate();
+void    run_next();
+void    set_busy(bool b);
+
+public:
+fastbootflash(QWidget* parent=0);
+~fastbootflash();
+
+public slots:
+void browse_fastboot();
+void scan_folder();
+void add_file();
+void remove_rows();
+void detect_device();
+void start_flash();
+void proc_ready();
+void proc_done(int code, QProcess::ExitStatus st);
+};
+
+#endif

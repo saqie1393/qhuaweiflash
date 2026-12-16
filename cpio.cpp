@@ -18,6 +18,7 @@
 #include "viewer.h"
 #include "hexfileviewer.h"
 #include "fsbuild.h"
+#include "fastbootflash.h"
 
 //*********************************************************************
 //* cpio editor class constructor
@@ -175,7 +176,7 @@ if (!ok) return;
 int pagesize = sel.startsWith("4096") ? 4096 : 2048;
 
 char* pn=(char*)ptable->name(pnum);
-QString def=QString("%1_%2.yaffs2").arg((pn && *pn)?pn:"partition").arg(pagesize);
+QString def=fb_rawdir()+"/"+QString("%1_%2.yaffs2").arg((pn && *pn)?pn:"partition").arg(pagesize);
 QString fn=QFileDialog::getSaveFileName(this,"Save as raw YAFFS2 image",def,"YAFFS2 image (*.yaffs2 *.img);;All files (*)");
 if (fn.isEmpty()) return;
 
@@ -203,7 +204,7 @@ QMessageBox::StandardButton r=QMessageBox::warning(this,"Raw Partition - JFFS2 (
 if (r!=QMessageBox::Ok) return;
 
 char* pn=(char*)ptable->name(pnum);
-QString def=QString("%1.jffs2").arg((pn && *pn)?pn:"partition");
+QString def=fb_rawdir()+"/"+QString("%1.jffs2").arg((pn && *pn)?pn:"partition");
 QString fn=QFileDialog::getSaveFileName(this,"Save as raw JFFS2 image",def,"JFFS2 image (*.jffs2 *.img);;All files (*)");
 if (fn.isEmpty()) return;
 

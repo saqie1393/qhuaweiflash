@@ -886,9 +886,21 @@ if (PortSelector->count() == 0) {
    return;
 }
 open_port();
-modem_reboot();  
+modem_reboot();
 close_port();
 QMessageBox::information(0,"OK","The reboot command was sent to the modem");
+}
+
+//********************************************
+//  Fastboot flash panel (erase/flash via bundled fastboot)
+//********************************************
+void MainWindow::Fastboot_flash() {
+
+fastbootflash* fb = new fastbootflash(this);
+fb->setAttribute(Qt::WA_DeleteOnClose);
+fb->setModal(false);
+fb->show();
+fb->raise();
 }
 
 
