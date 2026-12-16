@@ -32,6 +32,7 @@ QProcess*      proc = 0;
 QStringList    qargs;        // flattened queue: one entry = args joined by '\n'
 QStringList    qdesc;        // human description per step
 int            qidx = 0;
+int            nfail = 0;     // steps that failed during the current run
 bool           running = false;
 
 QString find_fastboot();

@@ -18,13 +18,43 @@ static const char* kParts[] = {
   "ptable","cdromiso","modemnvm",0
 };
 
-// Partitions whose raw bytes must NEVER be auto-flashed: NV / calibration /
-// oeminfo are device-specific (IMEI, per-unit calibration).  They are still
-// listed so the user can act deliberately, but with the boxes left unticked.
-static bool fb_sensitive(const QString& part)
+static bool fb_in(const QString& part, const char** L)
+{
+    QString q = part.toLower();
+    for (int i=0; L[i]; i++) if (q == L[i]) return true;
+    return false;
+}
+
+// Default tick for the Flash box, matching the proven Huawei flash recipe.
+// Not flashed by default: nvdload (only holds the firmware download-id; it is
+// erased to drop that id, never flashed), the other NV / oeminfo / calibration
+// parts, every *bk backup, the partition table, the CD image and user data.
+// Everything else (m3boot, fastboot, kernel, dts, m3image, teeos, logo,
+// modem_fw, app, system, webui) is flashed.  Every box stays user-editable.
+static bool fb_def_flash(const QString& part)
 {
     QString p = part.toLower();
-    return p.startsWith("nv") || p.contains("oeminfo") || p.contains("modemnvm");
+    static const char* noflash[] = {
+        "nvdload","nvimg","nvsys","nvbacklte","nvdefault","oeminfo","modemnvm",
+        "ptable","cdromiso","userdata","online","wbdata","reserve3","om",
+        "databak","mobilelog",0 };
+    if (p.endsWith("bk")) return false;          // backup partitions
+    return !fb_in(p, noflash);
+}
+
+// Default tick for the Erase box.  Erased by default: everything that gets
+// flashed, plus its *bk backup and the volatile NV parts (nvimg/nvdload/nvsys)
+// that must be cleared first.  Left alone: oeminfo and the per-unit NV
+// (nvbacklte/nvdefault), the partition table, the CD image, user data, and
+// webui (the recipe flashes webui without erasing it).
+static bool fb_def_erase(const QString& part)
+{
+    QString p = part.toLower();
+    static const char* noerase[] = {
+        "nvbacklte","nvdefault","oeminfo","modemnvm","userdata","online",
+        "wbdata","reserve3","om","databak","mobilelog","webui","ptable",
+        "cdromiso",0 };
+    return !fb_in(p, noerase);
 }
 
 // ------------------------------------------------------------------
@@ -199,7 +229,7 @@ void fastbootflash::populate()
     for (const QString& fn : files) {
         QString full = d.absoluteFilePath(fn);
         QString part = guess_part(fn);
-        add_row(true, true, part, full);
+        add_row(fb_def_erase(part), fb_def_flash(part), part, full);
     }
 }
 
@@ -216,11 +246,14 @@ bool fastbootflash::have_row(const QString& part)
 }
 
 // Pull partitions straight out of the firmware loaded in the editor.
-// Binary partitions (kernel, dts, m3boot, m3image, fastboot, ptable, iso, ...)
+// Binary partitions (kernel, dts, m3boot, m3image, fastboot, teeos, logo, ...)
 // are written raw (header-less, already-decompressed) to raw_parts and added
 // as flash rows.  The editable filesystem partitions (CPIO) are skipped - the
-// user rebuilds those with the Raw Partition (YAFFS2/JFFS2) feature.  NV and
-// oeminfo are listed but left unticked (device-specific, never auto-flash).
+// user rebuilds those with the Raw Partition (YAFFS2/JFFS2) feature.  Default
+// Erase/Flash ticks follow the proven Huawei recipe (fb_def_erase/flash), but
+// every box stays editable so the user picks exactly what to erase and flash.
+// The common erase-only backups (fastbootbk/kernelbk/dtsbk/m3imagebk/teeosbk)
+// and volatile NV (nvimg/nvsys) are appended so they can be selected too.
 void fastbootflash::load_from_firmware()
 {
     if (!ptable || ptable->index() == 0) {
@@ -266,15 +299,29 @@ void fastbootflash::load_from_firmware()
         if (p && sz) f.write(p, sz);
         f.close();
 
-        bool sens = fb_sensitive(part);
-        add_row(!sens, !sens, part, out);     // sensitive -> listed but unticked
+        add_row(fb_def_erase(part), fb_def_flash(part), part, out);
         added++;
     }
 
-    logv->appendPlainText(QString("Loaded %1 binary partition(s) from firmware "
-          "(%2 filesystem partition(s) skipped - build those as YAFFS2/JFFS2). "
-          "Check the partition names and tick boxes before flashing.")
-          .arg(added).arg(skipped_fs));
+    // append the common erase-only partitions the recipe wipes but never
+    // flashes: each flashed partition's *bk backup, plus the volatile NV.
+    // They have no file (erase needs none); a failed erase is non-fatal so a
+    // model that lacks one simply skips it.
+    const char* eonly[] = { "fastbootbk","kernelbk","dtsbk","m3imagebk",
+                            "teeosbk","nvimg","nvsys", 0 };
+    int added_e = 0;
+    for (int i=0; eonly[i]; i++) {
+        if (have_row(eonly[i])) continue;
+        add_row(true, false, eonly[i], QString());   // erase ticked, no flash
+        added_e++;
+    }
+
+    logv->appendPlainText(QString("Loaded %1 binary partition(s) from firmware, "
+          "%2 filesystem partition(s) skipped (build those as YAFFS2/JFFS2), "
+          "%3 erase-only backup/NV row(s) added.\nDefault ticks match the proven "
+          "flash recipe - adjust the Erase/Flash boxes as you like, then Flash "
+          "selected.")
+          .arg(added).arg(skipped_fs).arg(added_e));
 }
 
 // ------------------------------------------------------------------
@@ -304,7 +351,7 @@ void fastbootflash::scan_folder()
     for (const QString& fn : files) {
         QString part = guess_part(fn);
         if (part.isEmpty()) continue;          // skip files we cannot map
-        add_row(true, true, part, d.absoluteFilePath(fn));
+        add_row(fb_def_erase(part), fb_def_flash(part), part, d.absoluteFilePath(fn));
         added++;
     }
     logv->appendPlainText(QString("Scanned %1 - added %2 matched file(s). "
@@ -315,8 +362,10 @@ void fastbootflash::scan_folder()
 void fastbootflash::add_file()
 {
     QStringList fns = QFileDialog::getOpenFileNames(this, "Add image file(s)");
-    for (const QString& fn : fns)
-        add_row(true, true, guess_part(fn), fn);
+    for (const QString& fn : fns) {
+        QString part = guess_part(fn);
+        add_row(fb_def_erase(part), fb_def_flash(part), part, fn);
+    }
 }
 
 void fastbootflash::remove_rows()
@@ -401,6 +450,7 @@ void fastbootflash::start_flash()
         QMessageBox::Ok|QMessageBox::Cancel) != QMessageBox::Ok) return;
 
     qidx = 0;
+    nfail = 0;
     set_busy(true);
     logv->appendPlainText("\n===== flashing started =====");
     run_next();
@@ -409,7 +459,11 @@ void fastbootflash::start_flash()
 void fastbootflash::run_next()
 {
     if (qidx >= qargs.size()) {
-        logv->appendPlainText("===== all steps finished =====");
+        if (nfail)
+            logv->appendPlainText(QString("===== finished: %1 step(s) failed "
+                  "(see above) =====").arg(nfail));
+        else
+            logv->appendPlainText("===== all steps finished OK =====");
         set_busy(false);
         return;
     }
@@ -442,9 +496,20 @@ void fastbootflash::proc_done(int code, QProcess::ExitStatus st)
 {
     proc_ready();
     if (st != QProcess::NormalExit || code != 0) {
-        logv->appendPlainText(QString("** step failed (exit %1) - stopping. **").arg(code));
-        set_busy(false);
-        return;
+        nfail++;
+        bool isErase = qidx < qdesc.size() && qdesc.at(qidx).startsWith("erase ");
+        if (isErase) {
+            // a missing backup/NV partition just fails its erase - keep going,
+            // exactly like running the commands one by one from a .bat file.
+            logv->appendPlainText(QString("** %1 failed (exit %2) - skipping, "
+                  "continuing. **").arg(qdesc.at(qidx)).arg(code));
+        } else {
+            // a flash (or reboot) failure is serious - stop so the user can look.
+            logv->appendPlainText(QString("** %1 failed (exit %2) - stopping. **")
+                  .arg(qidx < qdesc.size() ? qdesc.at(qidx) : QString("step")).arg(code));
+            set_busy(false);
+            return;
+        }
     }
     qidx++;
     run_next();
