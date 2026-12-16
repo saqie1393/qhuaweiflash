@@ -20,4 +20,4 @@ SOURCES += main.cpp MainWindow.cpp sio.cpp ptable.cpp flasher.cpp usbloader.cpp 
   nvcrc.cpp hexedit2/commands.cpp hexedit2/qhexedit.cpp hexedit2/chunks.cpp
 RESOURCES = qhuaweiflash.qrc
 LIBS += -lz
-win32: LIBS += -lws2_32
+win32: LIBS += -lws2_32 -lsetupapi

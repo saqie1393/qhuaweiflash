@@ -5,6 +5,9 @@
 #include <stdint.h>
 #include <time.h>
 #include "compat.h"
+#ifdef _WIN32
+#include <setupapi.h>
+#endif
 
 #include "sio.h"
 #include "usbloader.h"
@@ -34,18 +37,52 @@ void MainWindow::find_ports() {
 
 PortSelector->clear();
 #ifdef _WIN32
-// Enumerate every present COM port (COM1..COM256) with QueryDosDevice.
-// This does NOT open the port, so it also finds ports that are currently
-// busy (e.g. held by the Huawei driver) and never disturbs the device -
-// the earlier open-to-probe approach missed COMnn > 32 and skipped any
-// port that another process had open.
+// Enumerate present COM ports through SetupAPI so we can show the friendly
+// name (e.g. "HUAWEI Mobile Connect - 3G Application Interface (COM40)")
+// and auto-select the Huawei download/flash port by its USB VID/PID.
+// The item text is the friendly name; the real "COMxx" is kept in the
+// item's data and used by serial_port_name().
 {
-  char target[4096];
-  for (int i=1;i<=256;i++) {
-    QString name=QString("COM%1").arg(i);
-    if (QueryDosDeviceA(name.toLocal8Bit().constData(), target, sizeof(target)) != 0)
-      PortSelector->addItem(name);
+  // {4D36E978-E325-11CE-BFC1-08002BE10318} = Ports (COM & LPT) class
+  static const GUID guidPorts =
+    {0x4D36E978,0xE325,0x11CE,{0xBF,0xC1,0x08,0x00,0x2B,0xE1,0x03,0x18}};
+  int huaweiIndex=-1;
+  bool found=false;
+  HDEVINFO di=SetupDiGetClassDevs(&guidPorts,NULL,0,DIGCF_PRESENT);
+  if (di!=INVALID_HANDLE_VALUE) {
+    SP_DEVINFO_DATA dd; dd.cbSize=sizeof(dd);
+    for (DWORD idx=0; SetupDiEnumDeviceInfo(di,idx,&dd); idx++) {
+      char hwid[1024]={0}, fname[512]={0};
+      SetupDiGetDeviceRegistryPropertyA(di,&dd,SPDRP_HARDWAREID,NULL,(PBYTE)hwid,sizeof(hwid)-1,NULL);
+      if (!SetupDiGetDeviceRegistryPropertyA(di,&dd,SPDRP_FRIENDLYNAME,NULL,(PBYTE)fname,sizeof(fname)-1,NULL))
+        continue;
+      QString fn=QString::fromLocal8Bit(fname);
+      // pull "COMxx" out of the "...(COMxx)" friendly name
+      int p=fn.lastIndexOf("(COM");
+      if (p<0) continue;
+      int q=fn.indexOf(')',p);
+      if (q<0) continue;
+      QString com=fn.mid(p+1,q-p-1);
+      PortSelector->addItem(fn, com);
+      found=true;
+      // Huawei boot/flash ports: VID_12D1 with PID 1C05, 1442 or 2020 (B818)
+      QString hw=QString::fromLocal8Bit(hwid).toUpper();
+      if (hw.contains("VID_12D1") &&
+          (hw.contains("PID_1C05")||hw.contains("PID_1442")||hw.contains("PID_2020")))
+        huaweiIndex=PortSelector->count()-1;
+    }
+    SetupDiDestroyDeviceInfoList(di);
   }
+  // Fallback: if SetupAPI returned nothing, probe COM1..COM256 by name.
+  if (!found) {
+    char target[4096];
+    for (int i=1;i<=256;i++) {
+      QString name=QString("COM%1").arg(i);
+      if (QueryDosDeviceA(name.toLocal8Bit().constData(), target, sizeof(target)) != 0)
+        PortSelector->addItem(name, name);
+    }
+  }
+  if (huaweiIndex>=0) { PortSelector->setCurrentIndex(huaweiIndex); return; }
 }
 #else
 QDir fdir("/dev");

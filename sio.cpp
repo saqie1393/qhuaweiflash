@@ -329,17 +329,23 @@ return receive_reply(iobuf,0);
 //**************************************************
 char* serial_port_name() {
 
-static char portname[200];  
+static char portname[200];
+
+// The item data holds the bare "COMxx" / device name when the selector
+// shows a friendly description; fall back to the visible text otherwise.
+QString sel = pselector->currentData().isValid()
+              ? pselector->currentData().toString()
+              : pselector->currentText();
 
 #ifdef _WIN32
 strcpy(portname,"\\\\.\\");  // \\.\COMx form (required for COM10 and above)
-strcat(portname,pselector->currentText().toLocal8Bit());
+strcat(portname,sel.toLocal8Bit());
 #else
 strcpy(portname,"/dev/");
-strcat(portname,pselector->currentText().toLocal8Bit());
+strcat(portname,sel.toLocal8Bit());
 #endif
 return portname;
-  
+
 }
 
 //***************************************************
