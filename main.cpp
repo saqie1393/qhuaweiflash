@@ -20,6 +20,7 @@
 #include "squashfs.h"
 #include "kerneledit.h"
 #include "nvdedit.h"
+#include "partmap.h"
 
 void flasher();
 
@@ -901,6 +902,14 @@ fb->setAttribute(Qt::WA_DeleteOnClose);
 fb->setModal(false);
 fb->show();
 fb->raise();
+}
+
+//********************************************
+//  Show the device partition map (PART-format table inside the bootloader)
+//********************************************
+void MainWindow::Menu_Part_Map() {
+
+show_partition_map(this);
 }
 
 

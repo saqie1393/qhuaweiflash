@@ -11,11 +11,11 @@ QMAKE_CXXFLAGS  += -Wno-unused-result -std=c++11 -g -Wno-write-strings -fpermiss
 #QMAKE_LFLAGS += -static
 # Input
 HEADERS += MainWindow.h sio.h ptable.h usbloader.h fwsave.h signver.h parts.h cpfiledir.h \
-  cpio.h squashfs.h squashfs_fs.h fsbuild.h fastbootflash.h ulpatcher.h hexeditor.h kerneledit.h nvdedit.h nvexplorer.h viewer.h hexfileviewer.h \
+  cpio.h squashfs.h squashfs_fs.h fsbuild.h fastbootflash.h partmap.h ulpatcher.h hexeditor.h kerneledit.h nvdedit.h nvexplorer.h viewer.h hexfileviewer.h \
   hexedit2/qhexedit.h hexedit2/chunks.h hexedit2/commands.h
 
 SOURCES += main.cpp MainWindow.cpp sio.cpp ptable.cpp flasher.cpp usbloader.cpp fwsave.cpp \
-  signver.cpp parts.cpp headcopy.cpp cpfiledir.cpp cpio.cpp squashfs.cpp squashfs_fs.cpp fsbuild.cpp fastbootflash.cpp nvexplorer.cpp nvio.cpp nvid.cpp \
+  signver.cpp parts.cpp headcopy.cpp cpfiledir.cpp cpio.cpp squashfs.cpp squashfs_fs.cpp fsbuild.cpp fastbootflash.cpp partmap.cpp nvexplorer.cpp nvio.cpp nvid.cpp \
   viewer.cpp hexfileviewer.cpp ulpatcher.cpp nvdedit.cpp hexeditor.cpp kerneledit.cpp \
   nvcrc.cpp hexedit2/commands.cpp hexedit2/qhexedit.cpp hexedit2/chunks.cpp
 RESOURCES = qhuaweiflash.qrc

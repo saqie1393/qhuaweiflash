@@ -238,6 +238,10 @@ menu_part->addAction(Delete);
 
 part_copy_header = new QAction("Copy header",this);
 menu_part->addAction(part_copy_header);
+
+menu_part->addSeparator();
+part_map = new QAction("Show device partition map...",this);
+menu_part->addAction(part_map);
 //----------------
 Menu_Oper_flash = new QAction("Flash modem",this);
 Menu_Oper_flash->setEnabled(false);
@@ -279,6 +283,7 @@ connect(partlist, SIGNAL(currentRowChanged(int)), this, SLOT(Disable_EditHeader(
 connect(Menu_Oper_flash, SIGNAL(triggered()), this, SLOT(Start_Flasher()));
 connect(Menu_Oper_Reboot, SIGNAL(triggered()), this, SLOT(Reboot_modem()));
 connect(Menu_Oper_fastboot, SIGNAL(triggered()), this, SLOT(Fastboot_flash()));
+connect(part_map, SIGNAL(triggered()), this, SLOT(Menu_Part_Map()));
 connect(Menu_Oper_USBDload, SIGNAL(triggered()), this, SLOT(usbdload()));
 connect(setdate, SIGNAL(clicked()), this, SLOT(set_date()));
 connect(Menu_Oper_signinfo, SIGNAL(triggered()), this, SLOT(ShowSignInfo()));
