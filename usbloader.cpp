@@ -66,6 +66,84 @@ if (replybuf[0] == 0xaa) return 1; // correct response
 return 0;
 }
 
+//*************************************************
+//*  Secuboot bypass exploits (ported from
+//*  balong-usbdload, (c) forth32 / contributors).
+//*
+//*  These send a short sequence of raw command
+//*  packets that disable signature/secuboot
+//*  checking in the chipset BootROM, so an
+//*  unsigned usbloader can be uploaded.
+//*
+//*  Each command below is given with the SAME
+//*  byte length as in balong-usbdload, which
+//*  INCLUDES the 2 trailing checksum bytes. Our
+//*  sendcmd()/csum() append the checksum from the
+//*  data length, so we pass (size - 2).
+//*************************************************
+struct exploit_cmd { const unsigned char* cmd; int size; };
+
+static int secuboot_run(struct exploit_cmd* list, int count) {
+  for (int i=0;i<count;i++) {
+    if (!sendcmd((void*)list[i].cmd, list[i].size - 2)) {
+      QMessageBox::critical(0,"Error",QString("Secuboot exploit: the modem rejected packet %1").arg(i+1));
+      return 0;
+    }
+  }
+  return 1;
+}
+
+// V7R1 (Hi6920): E3272, E3276, E5372
+static int secuboot_v7r1() {
+  static const unsigned char c1[]="\xFE\x00\xFF\x01\x00\x00\x00\x08\x2F\xFF\xFF\xEC\x00\x00";
+  static const unsigned char c2[]="\xDA\x01\xFE\x00\x00\x00\x00\x00\x00\x00\x00\x92\x24";
+  struct exploit_cmd c[]={{c1,14},{c2,13}};
+  return secuboot_run(c,2);
+}
+
+// V7R2/V7R11 (Hi6930/Hi6921): E3372h, E8372h, E5573, E5576, B310, B315
+static int secuboot_v7r11() {
+  static const unsigned char c1[]="\xFE\x00\xFF\x01\x00\x00\x00\x08\x4F\xE1\xFF\xEC\xA8\xA3";
+  static const unsigned char c2[]="\xDA\x01\xFE\x00\x00\x00\x00\x00\x00\x00\x00\x92\x24";
+  struct exploit_cmd c[]={{c1,14},{c2,13}};
+  return secuboot_run(c,2);
+}
+
+// V7R22 (Hi6932): E5785, E5885, B316, B525, B528, B535
+static int secuboot_v7r22() {
+  static const unsigned char c1[]="\xFE\x00\xFF\x01\x00\x00\x00\x04\x90\x00\x4A\xD8\x00\x00";
+  static const unsigned char c2[]="\xDA\x01\xFE\x01\x00\x00\x00\x00\x00";
+  struct exploit_cmd c[]={{c1,14},{c2,9}};
+  return secuboot_run(c,2);
+}
+
+// V7R5 (Hi6950): B612s, B618s, B715s
+static int secuboot_v7r5() {
+  static const unsigned char c1[]="\xFE\x00\xFF\x01\x00\x00\x00\x08\x10\x01\xFF\xEC\x00\x00";
+  static const unsigned char c2[]="\xDA\x01\xFE\x00\x00\x00\x00\x00\x00\x00\x00\x92\x24";
+  struct exploit_cmd c[]={{c1,14},{c2,13}};
+  return secuboot_run(c,2);
+}
+
+// V7R65 (Hi6965): B625, B818 - shellcode jump, called mid-upload
+static int secuboot_v7r65(uint32_t jumpaddr) {
+  unsigned char shellcode[]="\xDA\x01\xFE\x01\x48\x02\x4b\x18\x47\x00\xbf\x00\x00\x10\x1c\x85\x04\x08\x00\x00\x00";
+  *(uint32_t*)(shellcode+11)=jumpaddr; // patch jump address into shellcode
+  static const unsigned char a1[]="\xFE\x00\xFF\x01\x00\x00\x00\x10\x00\x00\x00\x00\x00\x00";
+  static const unsigned char a2[]="\xFE\x00\xFF\x01\x00\x00\x00\x04\x00\x05\xCB\x14\x00\x00";
+  static const unsigned char rr[]="\xDA\x01\xFE\x01\x00\x00\x00\x00\x00";
+  struct exploit_cmd c[]={{a1,14},{shellcode,21},{a2,14},{rr,9}};
+  return secuboot_run(c,4);
+}
+
+// Balong 5000 (Hi9500): H112, H122, E6878
+static int secuboot_5000() {
+  static const unsigned char c1[]="\xFE\x00\xFF\x01\x00\x00\x00\x04\xC4\x00\x6F\xD8\x00\x00";
+  static const unsigned char c2[]="\xDA\x01\xFE\x01\x00\x00\x00\x00\x00";
+  struct exploit_cmd c[]={{c1,14},{c2,9}};
+  return secuboot_run(c,2);
+}
+
 //*************************************
 //* Search for the linux kernel in the partition image
 //*************************************
@@ -325,6 +403,22 @@ vl->addWidget(isbadflag);
 QCheckBox* patchflag= new QCheckBox("Disable the eraseall patch (DANGEROUS!!!)",qd);
 vl->addWidget(patchflag);
 
+// Secuboot bypass selector - lets an unsigned usbloader load on a
+// device with secure boot enabled. The index matches balong-usbdload's
+// -x option (0 = none).
+QHBoxLayout* xhl = new QHBoxLayout(0);
+xhl->addWidget(new QLabel("Secuboot bypass:"));
+QComboBox* xsel = new QComboBox(qd);
+xsel->addItem("None (signed usbloader)");            // 0
+xsel->addItem("V7R1  - E3272, E3276, E5372");        // 1
+xsel->addItem("V7R11 - E3372h, E8372h, E5573, B310, B315"); // 2
+xsel->addItem("V7R22 - E5785, E5885, B525, B528, B535");    // 3
+xsel->addItem("V7R5  - B612, B618, B715");           // 4
+xsel->addItem("V7R65 - B625, B818");                 // 5
+xsel->addItem("Balong 5000 - H112, H122, E6878");    // 6
+xhl->addWidget(xsel,1);
+vl->addLayout(xhl);
+
 QDialogButtonBox* buttonBox = new QDialogButtonBox(qd);
 buttonBox->setOrientation(Qt::Horizontal);
 buttonBox->addButton("Cancel",QDialogButtonBox::RejectRole);
@@ -344,6 +438,7 @@ res=qd->exec();
 fflag=fbflag->isChecked();
 pflag=patchflag->isChecked();
 bflag=isbadflag->isChecked();
+int xflag=xsel->currentIndex();  // 0 = no secuboot bypass
 strcpy(filename,qd->fname->displayText().toLocal8Bit());
 strcpy(ptfilename,qd->ptfname->displayText().toLocal8Bit());
 
@@ -473,6 +568,17 @@ lmf->addRow("Total:",totalbar);
 
 ind->show();
 
+// Apply the secuboot bypass exploit (if one was selected) before the
+// upload begins. V7R65 (xflag==5) is special: it is injected mid-upload
+// after the second block, so it is handled inside the loop below.
+switch (xflag) {
+  case 1: if (!secuboot_v7r1())  goto leave; break;
+  case 2: if (!secuboot_v7r11()) goto leave; break;
+  case 3: if (!secuboot_v7r22()) goto leave; break;
+  case 4: if (!secuboot_v7r5())  goto leave; break;
+  case 6: if (!secuboot_5000())  goto leave; break;
+}
+
 // main loading loop - load all blocks found in the header
 
 for(bl=0;bl<numparts;bl++) {
@@ -504,12 +610,18 @@ for(bl=0;bl<numparts;bl++) {
   // update the size of the already loaded data
   loadedsize+=part[bl].size;
 
+  // V7R65 bypass: inject the shellcode jump after the second block
+  // instead of the normal end-of-data command, then stop.
+  if (xflag==5 && bl==1) {
+    secuboot_v7r65(part[bl].adr + 0x1000);
+    break;
+  }
 
   if (!close_part(pktcount)) {
       QMessageBox::critical(0,"Error","The modem rejected the component end command");
       goto leave;
-    }  
-} 
+    }
+}
 
 totalbar->setValue(100);
 partbar->setValue(100);
