@@ -6,6 +6,7 @@
 #include <string.h>
 #include <zlib.h>
 #include "ptable.h"
+#include "squashfs_fs.h"
 #include "sio.h"
 #include "signver.h"
 
@@ -197,6 +198,40 @@ if ((*(uint16_t*)table[npart].pimage) == 0xda78) {
   // recompute the checksums
   calc_crc16(npart);
 //   table[npart].hd.crc=crc16((uint8_t*)&table[npart].hd,sizeof(struct pheader));
+}
+
+// Content-based naming for partition codes missing from the static table.
+// find_pname() set a generic "U<code>" name for unknown codes; now that the
+// image is loaded (and decompressed) we can give it a meaningful name derived
+// from the actual partition content instead.
+{
+  char gen[20];
+  sprintf(gen,"U%08x",code(npart));
+  bool unknown = (strcmp((char*)table[npart].pname,gen) == 0);
+  uint8_t* img=table[npart].pimage;
+  uint32_t ilen=table[npart].hd.psize;
+  if (ilen>=4 && is_squashfs(img)) {
+    // new-model filesystem partition -> always use the read-only SquashFS
+    // browser type; give it a content-derived name if the code was unknown
+    table[npart].ptype=part_squashfs;
+    if (unknown) {
+      QString lbl=squashfs_label(img,ilen);
+      if (lbl.isEmpty()) lbl="SquashFS";
+      strncpy((char*)table[npart].pname,lbl.toLatin1().constData(),19);
+      table[npart].pname[19]=0;
+    }
+  }
+  else if (unknown) {
+    // Huawei "Balong Images" firmware blob (encrypted/opaque): the magic
+    // may sit a few bytes into the image, so scan a small window.
+    uint32_t scan = ilen<64 ? ilen : 64;
+    for (uint32_t k=0; k+13<=scan; k++) {
+      if (memcmp(img+k,"Balong Images",13)==0) {
+        strcpy((char*)table[npart].pname,"BalongImg");
+        break;
+      }
+    }
+  }
 }
 
 // advance the partition counter
