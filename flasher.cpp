@@ -23,9 +23,11 @@ int32_t signsize;
 // pointer to the opened serial port
 extern int siofd; // fd for working with the serial port
 
-// size of the data block sent to the modem
-// #define fblock 4096
-#define fblock 2048
+// size of the data block sent to the modem.
+// Match balongflash (forth32), which uses 4096: a larger block halves the
+// number of round-trips and roughly doubles flashing speed.
+#define fblock 4096
+// #define fblock 2048
 
 //****************************************************
 //* Determine the flasher version
