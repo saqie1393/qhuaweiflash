@@ -3,6 +3,7 @@
 //
 #include <QtWidgets>
 #include "fastbootflash.h"
+#include "ptable.h"        // extern ptable_list* ptable; (currently loaded firmware)
 
 // columns
 enum { C_ERASE=0, C_FLASH=1, C_PART=2, C_FILE=3, C_NCOL=4 };
@@ -12,9 +13,19 @@ enum { C_ERASE=0, C_FLASH=1, C_PART=2, C_FILE=3, C_NCOL=4 };
 static const char* kParts[] = {
   "m3boot","fastboot","fastbootbk","nvdload","nvsys","nvimg","nvbacklte",
   "nvdefault","oeminfo","kernel","kernelbk","dts","dtsbk","m3image","m3imagebk",
-  "teeos","teeosbk","modem_fw","logo","app","system","webui","online",
-  "userdata","wbdata","reserve3","om","databak","mobilelog",0
+  "teeos","teeosbk","modem_fw","firmwares","logo","app","system","webui","online",
+  "userdata","wbdata","reserve3","om","databak","mobilelog",
+  "ptable","cdromiso","modemnvm",0
 };
+
+// Partitions whose raw bytes must NEVER be auto-flashed: NV / calibration /
+// oeminfo are device-specific (IMEI, per-unit calibration).  They are still
+// listed so the user can act deliberately, but with the boxes left unticked.
+static bool fb_sensitive(const QString& part)
+{
+    QString p = part.toLower();
+    return p.startsWith("nv") || p.contains("oeminfo") || p.contains("modemnvm");
+}
 
 // ------------------------------------------------------------------
 QString fb_rawdir()
@@ -95,6 +106,13 @@ fastbootflash::fastbootflash(QWidget* parent) : QDialog(parent)
 
     // row-management buttons
     QHBoxLayout* hb = new QHBoxLayout();
+    QPushButton* fromfw = new QPushButton("Load from firmware", this);
+    fromfw->setToolTip("Pull the binary partitions (kernel, dts, m3boot, ...) "
+                       "straight from the firmware loaded in the editor.\n"
+                       "Filesystem partitions (app/system/webui/modem) are left "
+                       "to the YAFFS2/JFFS2 images you build.");
+    connect(fromfw, SIGNAL(clicked()), this, SLOT(load_from_firmware()));
+    hb->addWidget(fromfw);
     QPushButton* scan = new QPushButton("Scan firmware folder...", this);
     connect(scan, SIGNAL(clicked()), this, SLOT(scan_folder()));
     hb->addWidget(scan);
@@ -129,6 +147,9 @@ fastbootflash::fastbootflash(QWidget* parent) : QDialog(parent)
     v->addLayout(ha);
 
     populate();
+    // auto-pull the binary partitions from the firmware currently open in the
+    // editor (skips anything already listed from raw_parts).
+    if (ptable && ptable->index() > 0) load_from_firmware();
 
     if (fbexe.isEmpty())
         logv->appendPlainText("fastboot not found next to the program or on PATH - "
@@ -180,6 +201,80 @@ void fastbootflash::populate()
         QString part = guess_part(fn);
         add_row(true, true, part, full);
     }
+}
+
+// Is there already a row for this fastboot partition name?
+bool fastbootflash::have_row(const QString& part)
+{
+    QString p = part.trimmed().toLower();
+    if (p.isEmpty()) return false;
+    for (int r=0; r<tbl->rowCount(); r++) {
+        QComboBox* cb = qobject_cast<QComboBox*>(tbl->cellWidget(r, C_PART));
+        if (cb && cb->currentText().trimmed().toLower() == p) return true;
+    }
+    return false;
+}
+
+// Pull partitions straight out of the firmware loaded in the editor.
+// Binary partitions (kernel, dts, m3boot, m3image, fastboot, ptable, iso, ...)
+// are written raw (header-less, already-decompressed) to raw_parts and added
+// as flash rows.  The editable filesystem partitions (CPIO) are skipped - the
+// user rebuilds those with the Raw Partition (YAFFS2/JFFS2) feature.  NV and
+// oeminfo are listed but left unticked (device-specific, never auto-flash).
+void fastbootflash::load_from_firmware()
+{
+    if (!ptable || ptable->index() == 0) {
+        logv->appendPlainText("No firmware is loaded in the editor - open a "
+                              "firmware file first, or use Add file / Scan.");
+        return;
+    }
+
+    QString dir = fb_rawdir();
+    int added = 0, skipped_fs = 0;
+
+    for (int n=0; n<ptable->index(); n++) {
+        QString pname = QString::fromLatin1((const char*)ptable->name(n)).trimmed();
+        QString part  = guess_part(pname);
+        if (part.isEmpty()) {
+            // no known token - offer the firmware's own name (cleaned up),
+            // user can edit it in the combo before flashing.
+            part = pname.toLower();
+            part.remove(QRegExp("_r?\\d+$"));   // drop a trailing _R11 / _11 tag
+        }
+
+        // editable filesystem partitions are rebuilt by the user as YAFFS2/JFFS2
+        if (ptable->ptype(n) == part_cpio) {
+            skipped_fs++;
+            if (!have_row(part))
+                logv->appendPlainText(QString("  %1: filesystem partition - build "
+                      "it with Raw Partition (YAFFS2/JFFS2), not flashed raw.")
+                      .arg(pname));
+            continue;
+        }
+
+        if (have_row(part)) continue;    // already listed (e.g. a built image)
+
+        // dump the raw, header-less, decompressed partition image
+        QString out = QString("%1/%2.img").arg(dir, part);
+        QFile f(out);
+        if (!f.open(QIODevice::WriteOnly)) {
+            logv->appendPlainText("  cannot write " + out);
+            continue;
+        }
+        const char* p = (const char*)ptable->iptr(n);
+        uint32_t    sz = ptable->psize(n);
+        if (p && sz) f.write(p, sz);
+        f.close();
+
+        bool sens = fb_sensitive(part);
+        add_row(!sens, !sens, part, out);     // sensitive -> listed but unticked
+        added++;
+    }
+
+    logv->appendPlainText(QString("Loaded %1 binary partition(s) from firmware "
+          "(%2 filesystem partition(s) skipped - build those as YAFFS2/JFFS2). "
+          "Check the partition names and tick boxes before flashing.")
+          .arg(added).arg(skipped_fs));
 }
 
 // ------------------------------------------------------------------

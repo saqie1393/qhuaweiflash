@@ -36,6 +36,7 @@ bool           running = false;
 
 QString find_fastboot();
 QString guess_part(const QString& filename);
+bool    have_row(const QString& part);
 void    add_row(bool erase, bool flash, const QString& part, const QString& file);
 void    populate();
 void    run_next();
@@ -47,6 +48,7 @@ fastbootflash(QWidget* parent=0);
 
 public slots:
 void browse_fastboot();
+void load_from_firmware();
 void scan_folder();
 void add_file();
 void remove_rows();
