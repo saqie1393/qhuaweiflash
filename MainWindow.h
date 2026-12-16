@@ -4,6 +4,7 @@
 #include "kerneledit.h"
 #include "nvdedit.h"
 #include "cpio.h"
+#include "squashfs.h"
 
 
 //******************************************************************************
@@ -21,6 +22,7 @@ hexeditor* hexedit=0;
 kerneledit* kedit=0;  // kernel partition editor
 nvdedit* nvedit=0;  // kernel partition editor
 cpioedit* cpio=0;   // file partition editor
+squashfsview* sqview=0;   // read-only SquashFS browser
 
 bool modified=false;
 

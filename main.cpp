@@ -17,6 +17,7 @@
 #include "signver.h"
 #include "parts.h"
 #include "cpio.h"
+#include "squashfs.h"
 #include "kerneledit.h"
 #include "nvdedit.h"
 
@@ -414,7 +415,13 @@ if (cpio != 0) {
   EditorLayout->removeWidget(cpio);
   delete cpio;
   cpio=0;
-}  
+}
+
+if (sqview != 0) {
+  EditorLayout->removeWidget(sqview);
+  delete sqview;
+  sqview=0;
+}
 
 if (ptedit != 0) {
   EditorLayout->removeWidget(ptedit);
@@ -532,6 +539,14 @@ if (structure_mode->isChecked()) {
     return;
    } 
  
+   // SquashFS filesystem partitions (new-model firmware) - read-only browser
+   //###########################################
+   if (is_squashfs(ptable->iptr(idx))) {
+     sqview=new squashfsview(idx,menubar,centralwidget);
+     EditorLayout->addWidget(sqview);
+     return;
+   }
+
    // file partitions
    //###########################################
    if (is_cpio(ptable->iptr(idx))) {

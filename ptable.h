@@ -23,8 +23,9 @@ enum parttypes {
     part_nvram,  // nvdload partitions
     part_iso,    // CD images
     part_ptable, // partition tables
-    part_oem     // oeminfo 
-};    
+    part_oem,    // oeminfo
+    part_squashfs // SquashFS filesystem partitions (read-only browser)
+};
 
 // Partition table description structure
 
