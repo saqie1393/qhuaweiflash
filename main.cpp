@@ -424,6 +424,12 @@ if (sqview != 0) {
   sqview=0;
 }
 
+if (bkview != 0) {
+  EditorLayout->removeWidget(bkview);
+  delete bkview;
+  bkview=0;
+}
+
 if (ptedit != 0) {
   EditorLayout->removeWidget(ptedit);
   delete ptedit;
@@ -582,6 +588,15 @@ if (structure_mode->isChecked()) {
        EditorLayout->addWidget(kedit);
        return;
      }
+   }
+
+   // Balong Images kernel container (H155 / H122 / MIX-class): no Android
+   // boot header - a signed container of gzip'd kernel + ramdisk(s).
+   //###########################################
+   if (is_balong_kernel(idx)) {
+     bkview=new balongkernview(idx,centralwidget);
+     EditorLayout->addWidget(bkview);
+     return;
    }
 
    // nvdload partition editor

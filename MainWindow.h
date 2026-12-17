@@ -5,6 +5,7 @@
 #include "nvdedit.h"
 #include "cpio.h"
 #include "squashfs.h"
+#include "balongkern.h"
 #include "fastbootflash.h"
 
 
@@ -24,6 +25,7 @@ kerneledit* kedit=0;  // kernel partition editor
 nvdedit* nvedit=0;  // kernel partition editor
 cpioedit* cpio=0;   // file partition editor
 squashfsview* sqview=0;   // read-only SquashFS browser
+balongkernview* bkview=0; // Balong Images kernel container viewer
 
 bool modified=false;
 
