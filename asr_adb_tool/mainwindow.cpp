@@ -200,14 +200,17 @@ bool MainWindow::doLogin() {
     QJsonObject lr = apiCall(QStringLiteral("account"), QStringLiteral("login"), lp, true, &ok);
     if (!ok) { log(QStringLiteral("login failed (connection).")); return false; }
     int res = jsonResult(lr);
-    if (res != 0) {
-        log(QStringLiteral("login rejected (result=%1). Wrong password/type/username?").arg(res));
-        log(QStringLiteral("  full response: %1")
-                .arg(QString::fromUtf8(QJsonDocument(lr).toJson(QJsonDocument::Compact))));
-        return false;
-    }
-    log(QStringLiteral("login OK."));
-    return true;
+    // Login result codes (reversed from router's check_authorization):
+    //   3 = admin login OK (current password)   2 = OK with DEFAULT password
+    //   1 = wrong admin password   0 = wrong/invalid   -1 = uci error
+    if (res == 3) { log(QStringLiteral("login OK (admin).")); return true; }
+    if (res == 2) { log(QStringLiteral("login OK (default password still in use).")); return true; }
+    log(QStringLiteral("login rejected (result=%1). %2").arg(res)
+            .arg(res == 1 ? QStringLiteral("Wrong admin password.")
+                          : QStringLiteral("Wrong username/type, or error.")));
+    log(QStringLiteral("  full response: %1")
+            .arg(QString::fromUtf8(QJsonDocument(lr).toJson(QJsonDocument::Compact))));
+    return false;
 }
 
 QString MainWindow::fetchMagic() {
