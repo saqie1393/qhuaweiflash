@@ -335,15 +335,36 @@ QString MainWindow::adbRun(const QStringList &args) {
     return all.trimmed();
 }
 
+// host:5555 target (device is on RNDIS, adbd listens on TCP 5555)
+QString MainWindow::adbTarget() const {
+    QString h = m_host->text().trimmed();
+    if (h.startsWith(QStringLiteral("http://")))  h = h.mid(7);
+    if (h.startsWith(QStringLiteral("https://"))) h = h.mid(8);
+    if (h.endsWith('/')) h.chop(1);
+    if (!h.contains(':')) h += QStringLiteral(":5555");
+    return h;
+}
+
+bool MainWindow::adbConnect() {
+    QString t = adbTarget();
+    QString r = adbRun(QStringList() << QStringLiteral("connect") << t);
+    if (r.startsWith(QStringLiteral("ERROR: adb"))) { m_log->appendPlainText(r); return false; }
+    bool okc = r.contains(QStringLiteral("connected")) || r.contains(QStringLiteral("already"));
+    if (!okc) m_log->appendPlainText(QStringLiteral("adb connect %1: %2").arg(t, r));
+    return okc;
+}
+
 void MainWindow::onSendCmd() {
     QString c = m_cmdInput->text().trimmed();
     if (c.isEmpty()) return;
     bool at = (m_cmdMode->currentIndex() == 0);
-    QStringList args;
-    if (at) args << QStringLiteral("shell") << QStringLiteral("serial_atcmd") << c;
-    else    args << QStringLiteral("shell") << c;
-    log(QStringLiteral("> %1%2").arg(at ? QStringLiteral("[AT] ") : QStringLiteral("[sh] "), c));
     m_btnSend->setEnabled(false);
+    adbConnect();
+    QStringList args;
+    args << QStringLiteral("-s") << adbTarget() << QStringLiteral("shell");
+    if (at) args << QStringLiteral("serial_atcmd") << c;
+    else    args << c;
+    log(QStringLiteral("> %1%2").arg(at ? QStringLiteral("[AT] ") : QStringLiteral("[sh] "), c));
     QString out = adbRun(args);
     m_btnSend->setEnabled(true);
     if (!out.isEmpty()) m_log->appendPlainText(out);
@@ -363,9 +384,11 @@ void MainWindow::onModemInfo() {
         {"AT+CREG?",   "Registration"},
     };
     m_btnModemInfo->setEnabled(false);
+    adbConnect();
     for (const auto &item : q) {
         QStringList args;
-        args << QStringLiteral("shell") << QStringLiteral("serial_atcmd") << QString::fromLatin1(item.at);
+        args << QStringLiteral("-s") << adbTarget() << QStringLiteral("shell")
+             << QStringLiteral("serial_atcmd") << QString::fromLatin1(item.at);
         QString out = adbRun(args).trimmed();
         out.replace(QStringLiteral("\n"), QStringLiteral(" | "));
         m_log->appendPlainText(QStringLiteral("%1 (%2): %3")

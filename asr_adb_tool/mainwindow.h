@@ -33,6 +33,8 @@ private:
     bool doLogin();
     QString fetchMagic();
     QString adbPath() const;
+    QString adbTarget() const;                 // host:5555 for TCP adb
+    bool adbConnect();                         // adb connect host:5555
     QString adbRun(const QStringList &args);   // run adb, return combined output
 
     QLineEdit *m_host;
