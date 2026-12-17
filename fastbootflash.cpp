@@ -415,7 +415,41 @@ void fastbootflash::apply_device_map(const QList<partmap_entry>& m)
         ondev.insert(n.toLower());
     }
 
-    // refresh every existing combo: offer the device names, keep current text
+    // remember the file already set for each partition, so a rebuild keeps it
+    QMap<QString,QString> oldfile;
+    for (int r=0; r<tbl->rowCount(); r++) {
+        QComboBox* cb = qobject_cast<QComboBox*>(tbl->cellWidget(r, C_PART));
+        QTableWidgetItem* fi = tbl->item(r, C_FILE);
+        if (cb && fi && !cb->currentText().trimmed().isEmpty() && !fi->text().isEmpty())
+            oldfile.insert(cb->currentText().trimmed().toLower(), fi->text());
+    }
+
+    // Offer to rebuild the whole list from the device: one row per device
+    // partition, so Erase/Flash is chosen exactly against what is on THIS unit.
+    QMessageBox::StandardButton a = QMessageBox::question(this, "Apply device map",
+        QString("Rebuild the partition list from the device (%1 partitions)?\n\n"
+                "Yes  - replace the rows with the device's partitions (files you\n"
+                "       already picked are kept for matching names), then tick\n"
+                "       Erase / Flash on the ones you want.\n"
+                "No   - keep the current rows, just load the device names into the\n"
+                "       dropdowns and flag rows that are not on this device.")
+            .arg(devparts.size()),
+        QMessageBox::Yes | QMessageBox::No, QMessageBox::Yes);
+
+    if (a == QMessageBox::Yes) {
+        tbl->setRowCount(0);
+        for (const partmap_entry& e : m) {
+            QString n = e.name.trimmed();
+            if (n.isEmpty()) continue;
+            add_row(fb_def_erase(n), fb_def_flash(n), n, oldfile.value(n.toLower()));
+        }
+        logv->appendPlainText(QString("Partition list rebuilt from the device: "
+            "%1 partition(s). Tick Erase / Flash as needed, add files to flash.")
+            .arg(devparts.size()));
+        return;
+    }
+
+    // "No" path: refresh every existing combo, flag rows not on the device.
     int flagged = 0;
     for (int r=0; r<tbl->rowCount(); r++) {
         QComboBox* cb = qobject_cast<QComboBox*>(tbl->cellWidget(r, C_PART));
@@ -567,7 +601,18 @@ void fastbootflash::detect_device()
     QGridLayout* lb = new QGridLayout(gb);
     lb->addWidget(new QLabel("loader command", gb), 0, 0);
     QLineEdit* cmd = new QLineEdit(gb);
-    cmd->setText("\"C:/3.web ui/FBRFLASH/fbrflash.exe\" -m");
+    // Prefer a bundled fbrflash shipped next to the program; fall back to a
+    // common location so the field is still useful if it is not bundled yet.
+    QString appdir = QCoreApplication::applicationDirPath();
+    QStringList cand;
+    cand << appdir + "/fbrflash.exe"
+         << appdir + "/FBRFLASH/fbrflash.exe"
+         << appdir + "/fbrflash/fbrflash.exe"
+         << appdir + "/fbrflash";                 // Linux build name
+    QString fbr;
+    for (const QString& c : cand) if (QFile::exists(c)) { fbr = c; break; }
+    if (fbr.isEmpty()) fbr = "C:/3.web ui/FBRFLASH/fbrflash.exe";
+    cmd->setText("\"" + fbr + "\" -m");
     cmd->setPlaceholderText("e.g.  C:/tools/FBRFLASH/fbrflash.exe -m");
     cmd->setToolTip("Your proven loader tool and its 'read map' switch (the \"-m\" method).\n"
                     "fbrflash -m prints the partition table as text - it is parsed directly.\n"
