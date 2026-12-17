@@ -163,6 +163,12 @@ fastbootflash::fastbootflash(QWidget* parent) : QDialog(parent)
     QPushButton* rem = new QPushButton("Remove selected", this);
     connect(rem, SIGNAL(clicked()), this, SLOT(remove_rows()));
     hb->addWidget(rem);
+    QPushButton* dump = new QPushButton("Backup (fmcdump)...", this);
+    dump->setToolTip("Read NAND straight from the flash controller, including the\n"
+                     "OOB/spare area (YAFFS tags) - a full raw backup. Needs a loader\n"
+                     "that supports 'oem fmcdump'.");
+    connect(dump, SIGNAL(clicked()), this, SLOT(fmcdump_backup()));
+    hb->addWidget(dump);
     hb->addStretch(1);
     rebootchk = new QCheckBox("Reboot when finished", this);
     hb->addWidget(rebootchk);
@@ -405,6 +411,107 @@ void fastbootflash::detect_device()
                 + QString::fromLocal8Bit(p.readAllStandardError());
     out = out.trimmed();
     logv->appendPlainText(out.isEmpty() ? "(no device in fastboot mode)" : out);
+}
+
+// ------------------------------------------------------------------
+// Run one fastboot command synchronously, echo its output to the log.
+QString fastbootflash::run_fb(const QStringList& args, int ms)
+{
+    logv->appendPlainText("$ fastboot " + args.join(' '));
+    QProcess p;
+    p.setProcessChannelMode(QProcess::MergedChannels);
+    p.start(fbexe, args);
+    if (!p.waitForStarted(5000)) { logv->appendPlainText("(could not start fastboot)"); return QString(); }
+    p.waitForFinished(ms);
+    QString out = QString::fromLocal8Bit(p.readAll());
+    if (!out.trimmed().isEmpty()) logv->appendPlainText(out.trimmed());
+    QCoreApplication::processEvents();
+    return out;
+}
+
+// fmcdump backup: read NAND (optionally with the OOB/spare area that holds the
+// YAFFS tags) straight from the flash controller, via a loader that supports
+// "oem fmcdump", and pull the staged data to a file.
+void fastbootflash::fmcdump_backup()
+{
+    if (running) return;
+    fbexe = fbpath->text().trimmed();
+    if (fbexe.isEmpty() || !QFile::exists(fbexe)) {
+        QMessageBox::warning(this, "Fastboot", "fastboot not set. Click Browse and select fastboot(.exe).");
+        return;
+    }
+
+    QDialog dlg(this);
+    dlg.setWindowTitle("Backup via fmcdump (raw + spare)");
+    QVBoxLayout* v = new QVBoxLayout(&dlg);
+    v->addWidget(new QLabel(
+        "Reads NAND straight from the flash controller, including the OOB/spare\n"
+        "area (where YAFFS2 tags live) - a full raw backup normal fastboot\n"
+        "cannot make. The device must be in fastboot on a loader that supports\n"
+        "'oem fmcdump'. Experimental: the exact command is shown in the log.", &dlg));
+
+    QHBoxLayout* hm = new QHBoxLayout();
+    QRadioButton* ro = new QRadioButton("data + spare  (o)", &dlg); ro->setChecked(true);
+    QRadioButton* rd = new QRadioButton("data only  (d)", &dlg);
+    hm->addWidget(ro); hm->addWidget(rd); hm->addStretch(1);
+    v->addLayout(hm);
+
+    QHBoxLayout* ha = new QHBoxLayout();
+    ha->addWidget(new QLabel("offset:length", &dlg));
+    QLineEdit* arg = new QLineEdit("0:1000", &dlg);
+    arg->setToolTip("As in the loader docs, e.g. 0:1000  (start:count). Use the sizes "
+                    "from Detect to work out a full-partition range.");
+    ha->addWidget(arg, 1);
+    v->addLayout(ha);
+
+    QLabel* sizes = new QLabel("page / spare size: (click Detect)", &dlg);
+    v->addWidget(sizes);
+    QPushButton* det = new QPushButton("Detect page / spare size", &dlg);
+    v->addWidget(det);
+
+    QHBoxLayout* ho = new QHBoxLayout();
+    ho->addWidget(new QLabel("Save to", &dlg));
+    QLineEdit* outf = new QLineEdit(fb_rawdir() + "/fmcdump.bin", &dlg);
+    ho->addWidget(outf, 1);
+    QPushButton* bro = new QPushButton("...", &dlg);
+    ho->addWidget(bro);
+    v->addLayout(ho);
+
+    QHBoxLayout* hb = new QHBoxLayout();
+    hb->addStretch(1);
+    QPushButton* run = new QPushButton("Dump", &dlg);
+    QPushButton* cls = new QPushButton("Close", &dlg);
+    hb->addWidget(run); hb->addWidget(cls);
+    v->addLayout(hb);
+
+    connect(bro, &QPushButton::clicked, [&]() {
+        QString f = QFileDialog::getSaveFileName(&dlg, "Save dump", outf->text(), "bin (*.bin);;All files (*)");
+        if (!f.isEmpty()) outf->setText(f);
+    });
+    connect(det, &QPushButton::clicked, [&]() {
+        QString ps = run_fb(QStringList() << "getvar" << "pagesize");
+        QString sp = run_fb(QStringList() << "getvar" << "sparesize");
+        auto first = [](const QString& s){ return s.section('\n', 0, 0).trimmed(); };
+        sizes->setText("page: " + first(ps) + "    spare: " + first(sp));
+    });
+    connect(cls, &QPushButton::clicked, &dlg, &QDialog::reject);
+    connect(run, &QPushButton::clicked, [&]() {
+        QString mode = ro->isChecked() ? "o" : "d";
+        QString a = arg->text().trimmed();
+        if (a.isEmpty()) { QMessageBox::warning(&dlg, "fmcdump", "Enter offset:length."); return; }
+        QString out = outf->text().trimmed();
+        logv->appendPlainText("\n===== fmcdump backup =====");
+        run_fb(QStringList() << "oem" << "fmcdump" << (mode + ":" + a), 600000);
+        // pull whatever the loader staged
+        run_fb(QStringList() << "get_staged" << out, 600000);
+        if (QFile::exists(out) && QFileInfo(out).size() > 0)
+            logv->appendPlainText(QString("Saved %1 (%2 bytes).").arg(out).arg(QFileInfo(out).size()));
+        else
+            logv->appendPlainText("No staged data pulled. This loader may return fmcdump "
+                                  "data another way - check the output above and adjust.");
+    });
+
+    dlg.exec();
 }
 
 // ------------------------------------------------------------------
