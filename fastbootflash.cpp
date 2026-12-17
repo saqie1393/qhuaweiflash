@@ -475,6 +475,44 @@ static int fb_parse_partfile(const QString& path, QList<partmap_entry>& out)
     return partmap_parse((const uint8_t*)b.constData(), (uint32_t)b.size(), out);
 }
 
+// Parse the TEXT partition table printed by tools like "fbrflash -m":
+//
+//   ## ----- NAME ----- start  len  loadsize loadaddr  entry   flags    type    count
+//   00 m3boot              0     4  00000000 00000000 00000000 00004000 00000101 00000000
+//   01 fastboot            4     8  00000000 afcff000 afcff000 00004000 00000102 00000000
+//   ...
+//
+// start/len are in flash-block units (0x20000 = 128 KB); the low bit of the
+// flags field marks a filesystem partition.  Returns the number of rows parsed.
+static int fb_parse_parttext(const QString& text, QList<partmap_entry>& out)
+{
+    out.clear();
+    // index  name  start  len  loadsize loadaddr entry flags type count   (all hex except index)
+    QRegExp rx("^\\s*\\d+\\s+(\\S+)\\s+([0-9a-fA-F]+)\\s+([0-9a-fA-F]+)\\s+"
+               "[0-9a-fA-F]+\\s+[0-9a-fA-F]+\\s+[0-9a-fA-F]+\\s+([0-9a-fA-F]+)\\s+"
+               "[0-9a-fA-F]+\\s+[0-9a-fA-F]+\\s*$");
+    const quint64 BLK = 0x20000;                 // 128 KB flash block
+    for (const QString& lnRaw : text.split('\n')) {
+        QString ln = lnRaw;
+        ln.remove('\r');
+        if (rx.indexIn(ln) < 0) continue;
+        QString name = rx.cap(1);
+        if (name.compare("NAME", Qt::CaseInsensitive) == 0) continue;  // header row
+        bool ok1, ok2, ok3;
+        quint64 st  = rx.cap(2).toULongLong(&ok1, 16);
+        quint64 len = rx.cap(3).toULongLong(&ok2, 16);
+        quint64 fl  = rx.cap(4).toULongLong(&ok3, 16);
+        if (!ok1 || !ok2) continue;
+        partmap_entry e;
+        e.name  = name;
+        e.start = (uint32_t)(st  * BLK);
+        e.size  = (uint32_t)(len * BLK);
+        e.flag  = (ok3 && (fl & 1)) ? 2 : 0;     // low flags bit => filesystem
+        out << e;
+    }
+    return out.size();
+}
+
 // ------------------------------------------------------------------
 void fastbootflash::detect_device()
 {
@@ -524,16 +562,18 @@ void fastbootflash::detect_device()
     la->addWidget(runA, 0, 2);
     v->addWidget(ga);
 
-    // --- Method B: external balong usb loader ---
-    QGroupBox* gb = new QGroupBox("Method B - external Balong USB loader", &dlg);
+    // --- Method B: external balong usb loader (e.g. fbrflash -m) ---
+    QGroupBox* gb = new QGroupBox("Method B - external loader (e.g. fbrflash -m)", &dlg);
     QGridLayout* lb = new QGridLayout(gb);
     lb->addWidget(new QLabel("loader command", gb), 0, 0);
     QLineEdit* cmd = new QLineEdit(gb);
-    cmd->setPlaceholderText("e.g.  C:/tools/balong_usbdload.exe -m -o %OUT%");
+    cmd->setText("\"C:/3.web ui/FBRFLASH/fbrflash.exe\" -m");
+    cmd->setPlaceholderText("e.g.  C:/tools/FBRFLASH/fbrflash.exe -m");
     cmd->setToolTip("Your proven loader tool and its 'read map' switch (the \"-m\" method).\n"
-                    "Use %OUT% where the tool should write its dump/map file; if the tool\n"
-                    "prints the map to the screen instead, leave %OUT% out and its output\n"
-                    "is scanned directly.");
+                    "fbrflash -m prints the partition table as text - it is parsed directly.\n"
+                    "For a tool that writes a raw dump file instead, put %OUT% where the file\n"
+                    "path should go and that file is scanned for a 'PART' block.\n"
+                    "The device must already be in fastboot/loader mode (boot-pin + loader).");
     lb->addWidget(cmd, 0, 1, 1, 2);
     QPushButton* runB = new QPushButton("Run && parse (B)", gb);
     lb->addWidget(runB, 1, 2);
@@ -596,21 +636,42 @@ void fastbootflash::detect_device()
         bool usesOut = c.contains("%OUT%");
         c.replace("%OUT%", "\"" + tmp + "\"");
         logv->appendPlainText("$ " + c);
+
+        // split the command, honouring quotes, and run from the tool's own
+        // folder so it can find its loader files next to the exe.
+        QStringList parts = QProcess::splitCommand(c);
         QProcess p; p.setProcessChannelMode(QProcess::MergedChannels);
-        p.start(c);
+        if (!parts.isEmpty()) {
+            QString prog = parts.takeFirst();
+            QFileInfo fi(prog);
+            if (fi.exists()) p.setWorkingDirectory(fi.absolutePath());
+            p.start(prog, parts);
+        } else {
+            p.start(c);
+        }
         if (!p.waitForStarted(5000)) { logv->appendPlainText("  (could not start loader)"); return; }
         p.waitForFinished(600000);
         QString sout = QString::fromLocal8Bit(p.readAll());
         if (!sout.trimmed().isEmpty()) logv->appendPlainText(sout.trimmed());
+
+        // 1) a text table (fbrflash -m and similar) printed to stdout
+        if (fb_parse_parttext(sout, found) > 0) {
+            logv->appendPlainText(QString("  partition table parsed from loader output: "
+                                          "%1 partition(s).").arg(found.size()));
+            show_res(found); apply->setEnabled(true);
+            return;
+        }
+        // 2) a raw dump file the tool wrote, or its stdout as raw bytes
         QString scanfile;
         if (usesOut && QFile::exists(tmp) && QFileInfo(tmp).size()>0) scanfile = tmp;
         else {
-            // scan the tool's own stdout for a PART block
             QString so = QDir::temp().absoluteFilePath("qhf_devmap_b_out.bin");
             QFile of(so); if (of.open(QIODevice::WriteOnly)) { of.write(sout.toLatin1()); of.close(); scanfile = so; }
         }
         if (scanfile.isEmpty() || fb_parse_partfile(scanfile, found) < 0 || found.isEmpty()) {
-            logv->appendPlainText("  no 'PART' table in the loader output/file.");
+            logv->appendPlainText("  no partition table in the loader output/file. Make sure the\n"
+                                  "  device is in loader/fastboot mode and the command prints or\n"
+                                  "  dumps the map (e.g. fbrflash -m).");
             return;
         }
         logv->appendPlainText(QString("  PART map found: %1 partition(s).").arg(found.size()));
