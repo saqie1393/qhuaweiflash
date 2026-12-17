@@ -140,7 +140,7 @@ void show_partition_map(QWidget* parent)
     // ---- dialog ----
     QDialog dlg(parent);
     dlg.setWindowTitle("Device partition map");
-    dlg.resize(560, 620);
+    dlg.resize(600, 860);
     QVBoxLayout* v = new QVBoxLayout(&dlg);
 
     QLabel* head = new QLabel(QString("%1 partitions   -   total 0x%2 (%3)\nSource: %4")
@@ -169,6 +169,51 @@ void show_partition_map(QWidget* parent)
     tbl->resizeColumnsToContents();
     tbl->horizontalHeader()->setStretchLastSection(true);
     v->addWidget(tbl, 1);
+
+    // ---- cross-reference: name the loaded firmware's partitions ----
+    // The firmware package lists partitions by numeric code; the map lists the
+    // real names.  Match them: first by (normalised) name, then the leftovers
+    // uniquely by size.  This turns "U0002b0000 / BalongImg" into a real name.
+    if (ptable && ptable->index() > 0) {
+        int nfw = ptable->index();
+        QVector<bool> used(ents.size(), false);
+        QVector<QString> real(nfw);
+        auto norm = [](QString s){ s = s.toLower(); s.remove(QRegExp("_r?\\d+$")); return s; };
+
+        // pass 1: exact (normalised) name match
+        QVector<int> midx(nfw, -1);
+        for (int n = 0; n < nfw; n++) {
+            QString cn = norm(QString::fromLatin1((const char*)ptable->name(n)));
+            for (int i = 0; i < ents.size(); i++)
+                if (!used[i] && ents[i].name.toLower() == cn) { used[i] = true; midx[n] = i; break; }
+        }
+        // pass 2: unmatched -> unique size match among the still-unused entries
+        for (int n = 0; n < nfw; n++) {
+            if (midx[n] >= 0) { real[n] = ents[midx[n]].name; continue; }
+            QStringList cand; int one = -1;
+            for (int i = 0; i < ents.size(); i++)
+                if (!used[i] && ents[i].size == ptable->psize(n)) { cand << ents[i].name; one = i; }
+            if (cand.size() == 1) { used[one] = true; real[n] = cand[0]; }
+            else if (cand.size() > 1) real[n] = "? (" + cand.join(" / ") + ")";
+            else real[n] = "?";
+        }
+
+        v->addWidget(new QLabel("Loaded firmware partitions, named from the map "
+                                "(by name, else uniquely by size):", &dlg));
+        QTableWidget* t2 = new QTableWidget(nfw, 4, &dlg);
+        QStringList h2; h2 << "Code" << "Current name" << "Size" << "Real name";
+        t2->setHorizontalHeaderLabels(h2);
+        t2->setEditTriggers(QAbstractItemView::NoEditTriggers);
+        for (int n = 0; n < nfw; n++) {
+            t2->setItem(n, 0, new QTableWidgetItem(QString("0x%1").arg(ptable->code(n), 0, 16)));
+            t2->setItem(n, 1, new QTableWidgetItem(QString::fromLatin1((const char*)ptable->name(n))));
+            t2->setItem(n, 2, new QTableWidgetItem(QString("0x%1").arg(ptable->psize(n), 0, 16)));
+            t2->setItem(n, 3, new QTableWidgetItem(real[n]));
+        }
+        t2->resizeColumnsToContents();
+        t2->horizontalHeader()->setStretchLastSection(true);
+        v->addWidget(t2, 1);
+    }
 
     QHBoxLayout* hb = new QHBoxLayout();
     QPushButton* save = new QPushButton("Save as text...", &dlg);
