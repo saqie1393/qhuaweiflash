@@ -4,6 +4,7 @@
 #include <QLineEdit>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QComboBox>
 #include <QLabel>
 #include <QFormLayout>
 #include <QHBoxLayout>
@@ -11,6 +12,9 @@
 #include <QGroupBox>
 #include <QApplication>
 #include <QClipboard>
+#include <QProcess>
+#include <QFileInfo>
+#include <QCoreApplication>
 #include <QNetworkAccessManager>
 #include <QNetworkRequest>
 #include <QNetworkReply>
@@ -67,16 +71,35 @@ MainWindow::MainWindow(QWidget *parent) : QWidget(parent) {
 
     m_btnEnable = new QPushButton(QStringLiteral("2.  Enable ADB on Router"));
 
+    // --- Command Center (AT / shell over adb) ---
+    m_cmdMode = new QComboBox;
+    m_cmdMode->addItem(QStringLiteral("AT (serial_atcmd)"));
+    m_cmdMode->addItem(QStringLiteral("Shell"));
+    m_cmdInput = new QLineEdit;
+    m_cmdInput->setPlaceholderText(QStringLiteral("e.g. ATI   |   AT+CGSN   |   (Shell) cat /etc/config/ww_account"));
+    m_btnSend = new QPushButton(QStringLiteral("Send"));
+    m_btnModemInfo = new QPushButton(QStringLiteral("Read Modem Info"));
+
+    QGroupBox *cc = new QGroupBox(QStringLiteral("Command Center  (runs over adb)"));
+    QVBoxLayout *ccv = new QVBoxLayout(cc);
+    QHBoxLayout *ccRow = new QHBoxLayout;
+    ccRow->addWidget(m_cmdMode);
+    ccRow->addWidget(m_cmdInput, 1);
+    ccRow->addWidget(m_btnSend);
+    ccv->addLayout(ccRow);
+    ccv->addWidget(m_btnModemInfo);
+
     m_log = new QPlainTextEdit;
     m_log->setReadOnly(true);
-    m_log->setMinimumHeight(170);
+    m_log->setMinimumHeight(200);
 
     QVBoxLayout *root = new QVBoxLayout(this);
     root->addWidget(conn);
     root->addWidget(m_btnConnect);
     root->addWidget(codeBox);
     root->addWidget(m_btnEnable);
-    root->addWidget(new QLabel(QStringLiteral("Log:")));
+    root->addWidget(cc);
+    root->addWidget(new QLabel(QStringLiteral("Log / Output:")));
     root->addWidget(m_log, 1);
 
     connect(m_btnConnect, &QPushButton::clicked, this, &MainWindow::onConnect);
@@ -84,8 +107,11 @@ MainWindow::MainWindow(QWidget *parent) : QWidget(parent) {
     connect(m_btnEnable,  &QPushButton::clicked, this, &MainWindow::onEnableAdb);
     connect(m_btnCopy,    &QPushButton::clicked, this, &MainWindow::onCopyCode);
     connect(m_magic,      &QLineEdit::textChanged, this, &MainWindow::onGenerate);
+    connect(m_btnSend,    &QPushButton::clicked, this, &MainWindow::onSendCmd);
+    connect(m_cmdInput,   &QLineEdit::returnPressed, this, &MainWindow::onSendCmd);
+    connect(m_btnModemInfo,&QPushButton::clicked, this, &MainWindow::onModemInfo);
 
-    resize(620, 500);
+    resize(640, 620);
     log(QStringLiteral("Ready. Enter router IP/host, then click \"Connect & Get Magic\"."));
     log(QStringLiteral("Tip: paste a 32-char magic to generate the code offline (no login)."));
 }
@@ -285,4 +311,67 @@ void MainWindow::onEnableAdb() {
                     .arg(res).arg(QString::fromUtf8(QJsonDocument(r).toJson(QJsonDocument::Compact))));
     }
     m_btnEnable->setEnabled(true);
+}
+
+QString MainWindow::adbPath() const {
+    // Prefer an adb.exe shipped next to this tool, else rely on PATH.
+    QString local = QCoreApplication::applicationDirPath() + QStringLiteral("/adb.exe");
+    if (QFileInfo::exists(local)) return local;
+    QString local2 = QCoreApplication::applicationDirPath() + QStringLiteral("/adb");
+    if (QFileInfo::exists(local2)) return local2;
+    return QStringLiteral("adb");
+}
+
+QString MainWindow::adbRun(const QStringList &args) {
+    QProcess p;
+    p.start(adbPath(), args);
+    if (!p.waitForStarted(5000))
+        return QStringLiteral("ERROR: adb not found. Put adb.exe next to this tool, or install platform-tools in PATH.");
+    if (!p.waitForFinished(20000)) { p.kill(); return QStringLiteral("ERROR: adb timed out."); }
+    QString out = QString::fromUtf8(p.readAllStandardOutput());
+    QString err = QString::fromUtf8(p.readAllStandardError());
+    QString all = out;
+    if (!err.trimmed().isEmpty()) all += (all.isEmpty() ? QString() : QStringLiteral("\n")) + err;
+    return all.trimmed();
+}
+
+void MainWindow::onSendCmd() {
+    QString c = m_cmdInput->text().trimmed();
+    if (c.isEmpty()) return;
+    bool at = (m_cmdMode->currentIndex() == 0);
+    QStringList args;
+    if (at) args << QStringLiteral("shell") << QStringLiteral("serial_atcmd") << c;
+    else    args << QStringLiteral("shell") << c;
+    log(QStringLiteral("> %1%2").arg(at ? QStringLiteral("[AT] ") : QStringLiteral("[sh] "), c));
+    m_btnSend->setEnabled(false);
+    QString out = adbRun(args);
+    m_btnSend->setEnabled(true);
+    if (!out.isEmpty()) m_log->appendPlainText(out);
+}
+
+void MainWindow::onModemInfo() {
+    log(QStringLiteral("--- reading modem info (read-only AT) ---"));
+    struct { const char *at; const char *label; } q[] = {
+        {"ATI",        "Manufacturer"},
+        {"AT+CGMM",    "Model"},
+        {"AT+CGMR",    "Firmware"},
+        {"AT+CGSN",    "IMEI"},
+        {"AT+CIMI",    "IMSI"},
+        {"AT+CSQ",     "Signal"},
+        {"AT*PROD?",   "Prod mode"},
+        {"AT+COPS?",   "Operator"},
+        {"AT+CREG?",   "Registration"},
+    };
+    m_btnModemInfo->setEnabled(false);
+    for (const auto &item : q) {
+        QStringList args;
+        args << QStringLiteral("shell") << QStringLiteral("serial_atcmd") << QString::fromLatin1(item.at);
+        QString out = adbRun(args).trimmed();
+        out.replace(QStringLiteral("\n"), QStringLiteral(" | "));
+        m_log->appendPlainText(QStringLiteral("%1 (%2): %3")
+                                   .arg(QString::fromLatin1(item.label), QString::fromLatin1(item.at), out));
+        if (out.startsWith(QStringLiteral("ERROR: adb"))) break;  // adb missing, stop early
+    }
+    m_btnModemInfo->setEnabled(true);
+    log(QStringLiteral("--- modem info done ---"));
 }

@@ -7,6 +7,7 @@
 class QLineEdit;
 class QPlainTextEdit;
 class QPushButton;
+class QComboBox;
 class QNetworkAccessManager;
 
 class MainWindow : public QWidget {
@@ -19,6 +20,8 @@ private slots:
     void onGenerate();     // offline: code from the magic field
     void onEnableAdb();    // POST router_restart_adb with the code
     void onCopyCode();
+    void onSendCmd();      // Command Center: run AT / shell over adb
+    void onModemInfo();    // quick batch of read-only AT info commands
 
 private:
     QString baseUrl() const;
@@ -29,6 +32,8 @@ private:
                         const QJsonObject &body, bool hasBody, bool *ok);
     bool doLogin();
     QString fetchMagic();
+    QString adbPath() const;
+    QString adbRun(const QStringList &args);   // run adb, return combined output
 
     QLineEdit *m_host;
     QLineEdit *m_user;
@@ -41,6 +46,10 @@ private:
     QPushButton *m_btnGen;
     QPushButton *m_btnEnable;
     QPushButton *m_btnCopy;
+    QLineEdit *m_cmdInput;
+    QComboBox *m_cmdMode;
+    QPushButton *m_btnSend;
+    QPushButton *m_btnModemInfo;
     QNetworkAccessManager *m_net;
 };
 
