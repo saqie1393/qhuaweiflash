@@ -87,7 +87,7 @@ MainWindow::MainWindow(QWidget *parent) : QWidget(parent) {
 
     resize(620, 500);
     log(QStringLiteral("Ready. Enter router IP/host, then click \"Connect & Get Magic\"."));
-    log(QStringLiteral("Tip: magic paste karke sirf offline code bhi bana sakte ho (login ke bina)."));
+    log(QStringLiteral("Tip: paste a 32-char magic to generate the code offline (no login)."));
 }
 
 void MainWindow::log(const QString &s) {
@@ -182,7 +182,7 @@ bool MainWindow::doLogin() {
         return false;
     }
     QString rand = rr.value(QStringLiteral("rand")).toVariant().toString();
-    log(QStringLiteral("got rand."));
+    log(QStringLiteral("got rand = %1").arg(rand));
 
     // 2. password = md5(rand + password)
     QByteArray seed = (rand + m_pass->text()).toUtf8();
@@ -196,11 +196,14 @@ bool MainWindow::doLogin() {
         {"password", QString::fromLatin1(hex)},
         {"user_id", userId}
     };
+    log(QStringLiteral("sent password hash md5(rand+pass) = %1").arg(QString::fromLatin1(hex)));
     QJsonObject lr = apiCall(QStringLiteral("account"), QStringLiteral("login"), lp, true, &ok);
     if (!ok) { log(QStringLiteral("login failed (connection).")); return false; }
     int res = jsonResult(lr);
     if (res != 0) {
-        log(QStringLiteral("login rejected (result=%1). Galat password/type?").arg(res));
+        log(QStringLiteral("login rejected (result=%1). Wrong password/type/username?").arg(res));
+        log(QStringLiteral("  full response: %1")
+                .arg(QString::fromUtf8(QJsonDocument(lr).toJson(QJsonDocument::Compact))));
         return false;
     }
     log(QStringLiteral("login OK."));
@@ -229,7 +232,7 @@ void MainWindow::onConnect() {
             if (m_code->text().isEmpty())
                 onGenerate();
             log(QStringLiteral("code  = %1").arg(m_code->text()));
-            log(QStringLiteral("Ab \"Enable ADB\" dabao."));
+            log(QStringLiteral("Now click 'Enable ADB on Router'."));
         }
     }
     m_btnConnect->setEnabled(true);
@@ -254,7 +257,7 @@ void MainWindow::onCopyCode() {
 void MainWindow::onEnableAdb() {
     QString code = m_code->text().trimmed();
     if (code.length() != 32) {
-        log(QStringLiteral("No valid code yet. Pehle magic do / Connect karo."));
+        log(QStringLiteral("No valid code yet. Enter a magic or click Connect first."));
         return;
     }
     m_btnEnable->setEnabled(false);
@@ -264,10 +267,10 @@ void MainWindow::onEnableAdb() {
     QJsonObject r = apiCall(QStringLiteral("router"), QStringLiteral("router_restart_adb"),
                             body, true, &ok);
     if (!ok) {
-        log(QStringLiteral("enable failed (connection). Login expire ho gaya? Dubara Connect karo."));
+        log(QStringLiteral("enable failed (connection). Session expired? Click Connect again."));
     } else {
         int res = jsonResult(r);
-        if (res == 0) log(QStringLiteral("ADB ENABLED ✓  (ab `adb devices` / `adb shell`)"));
+        if (res == 0) log(QStringLiteral("ADB ENABLED (now: adb devices / adb shell)"));
         else log(QStringLiteral("router rejected (result=%1): %2")
                      .arg(res).arg(QString::fromUtf8(QJsonDocument(r).toJson(QJsonDocument::Compact))));
     }
