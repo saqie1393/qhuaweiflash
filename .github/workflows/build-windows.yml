@@ -113,6 +113,21 @@ jobs:
           echo "=== fastboot bundled? ==="
           ls -la fastboot.exe AdbWinApi.dll AdbWinUsbApi.dll 2>/dev/null || echo "WARNING: fastboot.exe not bundled (download failed)"
 
+      - name: Bundle fbrflash (balong NAND / partition-map reader)
+        shell: bash
+        run: |
+          # fbrflash.exe reads the device partition map (fbrflash -m) and is
+          # used by the Fastboot panel's "Detect device"; ship it next to the
+          # program so no path needs typing.  It needs AdbWinUsbApi.dll (bundled
+          # above with fastboot) and the Windows system C runtime.
+          if [ -f tools/fbrflash.exe ]; then
+            cp tools/fbrflash.exe dist/
+            echo "=== fbrflash bundled ==="
+            ls -la dist/fbrflash.exe
+          else
+            echo "WARNING: tools/fbrflash.exe not present - not bundled"
+          fi
+
       - name: Upload Windows build (artifact)
         uses: actions/upload-artifact@v4
         with:
