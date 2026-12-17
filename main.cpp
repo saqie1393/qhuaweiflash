@@ -563,11 +563,17 @@ if (structure_mode->isChecked()) {
    // (H112 / H155-class) use a different prefix size, so scan the start of
    // the image for the magic instead of assuming offset 128.
    {
+     // The Android "ANDROID!" boot header sits after a Huawei prefix whose
+     // size varies by model: 128 (older), but 4096 on H112-class firmware
+     // where the kernel is wrapped in a "Balong Images" container.  Scan a
+     // generous window so every variant is found; some models (H155 / MIX
+     // H122-class) have no Android header at all (their kernel is a gzip'd
+     // Balong container) - those fall through to the hex view + Replace.
      uint8_t* kp = (uint8_t*)ptable->iptr(idx);
      uint32_t klen = ptable->psize(idx);
      int koff = -1;
      uint32_t lim = klen>=8 ? (klen-8) : 0;
-     if (lim > 0x800) lim = 0x800;                 // header sits very early
+     if (lim > 0x3000) lim = 0x3000;               // covers 128 and 4096 prefixes
      for (uint32_t k=0; k<=lim; k++) {
        if (memcmp(kp+k,"ANDROID!",8) == 0) { koff=(int)k; break; }
      }
