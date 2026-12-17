@@ -11,6 +11,7 @@
 #define _FASTBOOTFLASH_H
 
 #include <QtWidgets>
+#include "partmap.h"       // struct partmap_entry (device "PART" map rows)
 
 // Directory (next to the executable) where the Raw Partition feature drops the
 // YAFFS2/JFFS2 images it builds, and where this panel looks for them.
@@ -35,6 +36,12 @@ int            qidx = 0;
 int            nfail = 0;     // steps that failed during the current run
 bool           running = false;
 
+// Real partition names read live from the connected device's "PART" map
+// (via Detect device).  When non-empty the Partition combos offer these
+// instead of the built-in kParts list, so flashing targets the partitions
+// that actually exist on THIS device, not the ones from the loaded firmware.
+QStringList    devparts;
+
 QString find_fastboot();
 QString guess_part(const QString& filename);
 QString run_fb(const QStringList& args, int ms = 60000);   // run fastboot, return merged output
@@ -43,6 +50,7 @@ void    add_row(bool erase, bool flash, const QString& part, const QString& file
 void    populate();
 void    run_next();
 void    set_busy(bool b);
+void    apply_device_map(const QList<partmap_entry>& m); // adopt device names into the panel
 
 public:
 fastbootflash(QWidget* parent=0);

@@ -89,13 +89,19 @@ void replacer(int type);
 // number of this partition in the partition table
 int pnum;
 
+// Size of the Huawei header that precedes the Android boot image.  Older
+// models use 128 bytes ("KERNEL\0..."); some newer ones (H112/H155-class)
+// put the "ANDROID!" magic at a different offset, so this is detected by
+// the caller and passed in instead of being hard-coded.
+uint32_t hoff;
+
 // local copy of the partition image
 uint8_t* localdata;
-uint32_t plen;// length 128, without the Huawei header
+uint32_t plen;// data length without the Huawei header
 
 public:
 
-kerneledit(int xpnum, QWidget* parent);
+kerneledit(int xpnum, QWidget* parent, uint32_t header_off = 128);
 ~kerneledit();
 
 public slots:

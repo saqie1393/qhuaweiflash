@@ -8,9 +8,9 @@
 //********************************************************************
 //* Class constructor
 //********************************************************************
-kerneledit::kerneledit(int xpnum, QWidget* parent) : QWidget(parent) {
+kerneledit::kerneledit(int xpnum, QWidget* parent, uint32_t header_off) : QWidget(parent) {
 
-QString str;  
+QString str;
 char cline[513];
 QFont font;
 QFont oldfont;
@@ -19,6 +19,7 @@ uint8_t* data;
 uint32_t len;
 
 pnum=xpnum;
+hoff=header_off;   // offset of the "ANDROID!" boot header (Huawei prefix size)
 
 data=ptable->iptr(pnum);
 len=ptable->psize(pnum);
@@ -26,10 +27,10 @@ len=ptable->psize(pnum);
 // Local copy of the partition data
 localdata=new uint8_t[len];
 memcpy(localdata,data,len);
-plen=len-128; // data length minus the header
+plen=len-hoff; // data length minus the Huawei header
 
 // pointer to the partition header
-hdr=(struct boot_img_hdr*)(localdata+128);
+hdr=(struct boot_img_hdr*)(localdata+hoff);
 
 // Vertical layout
 vlm=new QVBoxLayout(this);
@@ -204,10 +205,10 @@ if (cmdline->isModified()) {
 }  
 
 // check whether the data has changed
-if ((ptable->psize(pnum) != (plen+128)) || (memcmp(localdata,ptable->iptr(pnum),plen+128) != 0)) {
+if ((ptable->psize(pnum) != (plen+hoff)) || (memcmp(localdata,ptable->iptr(pnum),plen+hoff) != 0)) {
   reply=QMessageBox::warning(this,"Writing partition","The partition content has been changed, save?",QMessageBox::Ok | QMessageBox::Cancel);
   if (reply == QMessageBox::Ok) {
-    ptable->replace(pnum,localdata,plen+128);
+    ptable->replace(pnum,localdata,plen+hoff);
   }
 }  
 delete localdata;  
@@ -273,7 +274,7 @@ if (!out.open(QIODevice::WriteOnly)) {
     QMessageBox::critical(0,"Error","File creation error");
     return;
 }
-out.write((char*)(localdata+128+start),size);
+out.write((char*)(localdata+hoff+start),size);
 out.close();
 }
 
@@ -332,16 +333,16 @@ if (type == 1) totalsize+=bound_filesize;  else totalsize+=r1size;
 if (type == 2) totalsize+=bound_filesize;  else totalsize+=r2size;
 
 // Allocate memory for the new partition image
-newlocaldata=new uint8_t[totalsize+128];
+newlocaldata=new uint8_t[totalsize+hoff];
 
 // copy the Huawei and Android header
-memcpy(newlocaldata,localdata,128+pagesize);
+memcpy(newlocaldata,localdata,hoff+pagesize);
 // readjust the pointer to the android header
-hdr=(struct boot_img_hdr*)(newlocaldata+128);
+hdr=(struct boot_img_hdr*)(newlocaldata+hoff);
 
 // set up the source/destination pointers
-srcptr=localdata+pagesize+128;
-dstptr=newlocaldata+pagesize+128;
+srcptr=localdata+pagesize+hoff;
+dstptr=newlocaldata+pagesize+hoff;
 
 // copy the partitions
 //------------------------

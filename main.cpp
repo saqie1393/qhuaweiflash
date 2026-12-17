@@ -558,11 +558,25 @@ if (structure_mode->isChecked()) {
 
    // kernel editor
    //###########################################
-   if (memcmp(ptable->iptr(idx)+128,"ANDROID!",8) == 0) {
-     kedit=new kerneledit(idx,centralwidget);
-     EditorLayout->addWidget(kedit);
-     return;
-   }  
+   // Older models put the Android "ANDROID!" boot header 128 bytes into the
+   // partition (after a "KERNEL\0..." Huawei prefix).  Some newer models
+   // (H112 / H155-class) use a different prefix size, so scan the start of
+   // the image for the magic instead of assuming offset 128.
+   {
+     uint8_t* kp = (uint8_t*)ptable->iptr(idx);
+     uint32_t klen = ptable->psize(idx);
+     int koff = -1;
+     uint32_t lim = klen>=8 ? (klen-8) : 0;
+     if (lim > 0x800) lim = 0x800;                 // header sits very early
+     for (uint32_t k=0; k<=lim; k++) {
+       if (memcmp(kp+k,"ANDROID!",8) == 0) { koff=(int)k; break; }
+     }
+     if (koff >= 0) {
+       kedit=new kerneledit(idx,centralwidget,(uint32_t)koff);
+       EditorLayout->addWidget(kedit);
+       return;
+     }
+   }
 
    // nvdload partition editor
    //###########################################

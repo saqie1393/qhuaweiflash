@@ -4,6 +4,7 @@
 #include <QtWidgets>
 #include "fastbootflash.h"
 #include "ptable.h"        // extern ptable_list* ptable; (currently loaded firmware)
+#include "partmap.h"       // partmap_entry / partmap_parse - read the device "PART" map
 
 // columns
 enum { C_ERASE=0, C_FLASH=1, C_PART=2, C_FILE=3, C_NCOL=4 };
@@ -229,7 +230,10 @@ void fastbootflash::add_row(bool erase, bool flash, const QString& part, const Q
 
     QComboBox* cb = new QComboBox(tbl);
     cb->setEditable(true);
-    for (int i=0; kParts[i]; i++) cb->addItem(kParts[i]);
+    if (!devparts.isEmpty())
+        cb->addItems(devparts);                 // real on-device names (Detect)
+    else
+        for (int i=0; kParts[i]; i++) cb->addItem(kParts[i]);
     cb->setCurrentText(part);
     tbl->setCellWidget(r, C_PART, cb);
 
@@ -394,6 +398,84 @@ void fastbootflash::remove_rows()
 }
 
 // ------------------------------------------------------------------
+// Adopt a device partition map (read live from the connected device) into the
+// panel: the Partition combos start offering the device's real names, and any
+// existing row whose partition is NOT on the device is flagged (red file cell
+// + tooltip) so it is not flashed to a partition that does not exist here.
+void fastbootflash::apply_device_map(const QList<partmap_entry>& m)
+{
+    if (m.isEmpty()) return;
+
+    devparts.clear();
+    QSet<QString> ondev;
+    for (const partmap_entry& e : m) {
+        QString n = e.name.trimmed();
+        if (n.isEmpty()) continue;
+        devparts << n;
+        ondev.insert(n.toLower());
+    }
+
+    // refresh every existing combo: offer the device names, keep current text
+    int flagged = 0;
+    for (int r=0; r<tbl->rowCount(); r++) {
+        QComboBox* cb = qobject_cast<QComboBox*>(tbl->cellWidget(r, C_PART));
+        if (!cb) continue;
+        QString cur = cb->currentText().trimmed();
+        cb->blockSignals(true);
+        cb->clear();
+        cb->addItems(devparts);
+        cb->setCurrentText(cur);
+        cb->blockSignals(false);
+
+        QTableWidgetItem* fi = tbl->item(r, C_FILE);
+        bool known = cur.isEmpty() || ondev.contains(cur.toLower());
+        if (fi) {
+            if (!known) {
+                fi->setForeground(Qt::red);
+                fi->setToolTip("'" + cur + "' is NOT in the device partition map - "
+                               "it will not flash. Pick a real partition.");
+                flagged++;
+            } else {
+                fi->setForeground(QBrush());
+                fi->setToolTip(QString());
+            }
+        }
+    }
+
+    logv->appendPlainText(QString("Device partition map adopted: %1 partition(s). "
+        "The Partition dropdowns now list the device's real names.")
+        .arg(devparts.size()));
+    if (flagged)
+        logv->appendPlainText(QString("  %1 row(s) use a name that is NOT on this "
+            "device (shown in red) - they will not flash until corrected.").arg(flagged));
+
+    // cross-check against the firmware loaded in the editor, if any
+    if (ptable && ptable->index() > 0) {
+        int miss = 0;
+        for (int n=0; n<ptable->index(); n++) {
+            QString pn = QString::fromLatin1((const char*)ptable->name(n)).trimmed().toLower();
+            pn.remove(QRegExp("_r?\\d+$"));
+            if (!pn.isEmpty() && !ondev.contains(pn)) miss++;
+        }
+        if (miss)
+            logv->appendPlainText(QString("  note: %1 partition(s) in the loaded "
+                "firmware are not on this device - the firmware may be a different "
+                "model.").arg(miss));
+    }
+}
+
+// Parse a raw dump (fmcdump output or a loader dump file) for the "PART" map.
+static int fb_parse_partfile(const QString& path, QList<partmap_entry>& out)
+{
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly)) return -1;
+    QByteArray b = f.read(64u*1024*1024);        // cap at 64 MB, PART sits early
+    f.close();
+    if (b.isEmpty()) return -1;
+    return partmap_parse((const uint8_t*)b.constData(), (uint32_t)b.size(), out);
+}
+
+// ------------------------------------------------------------------
 void fastbootflash::detect_device()
 {
     if (running) return;
@@ -402,15 +484,144 @@ void fastbootflash::detect_device()
         QMessageBox::warning(this, "Fastboot", "fastboot not set. Click Browse.");
         return;
     }
+
+    // first, who is connected
     logv->appendPlainText("\n$ fastboot devices");
-    QProcess p;
-    p.start(fbexe, QStringList() << "devices");
-    if (!p.waitForStarted(3000)) { logv->appendPlainText("(could not start fastboot)"); return; }
-    p.waitForFinished(8000);
-    QString out = QString::fromLocal8Bit(p.readAllStandardOutput())
-                + QString::fromLocal8Bit(p.readAllStandardError());
-    out = out.trimmed();
-    logv->appendPlainText(out.isEmpty() ? "(no device in fastboot mode)" : out);
+    {
+        QProcess p;
+        p.start(fbexe, QStringList() << "devices");
+        if (p.waitForStarted(3000)) {
+            p.waitForFinished(8000);
+            QString out = QString::fromLocal8Bit(p.readAllStandardOutput())
+                        + QString::fromLocal8Bit(p.readAllStandardError());
+            out = out.trimmed();
+            logv->appendPlainText(out.isEmpty() ? "(no device in fastboot mode)" : out);
+        } else {
+            logv->appendPlainText("(could not start fastboot)");
+        }
+    }
+
+    // Dialog: read the device's real partition map, two ways.
+    QDialog dlg(this);
+    dlg.setWindowTitle("Detect device partition map");
+    QVBoxLayout* v = new QVBoxLayout(&dlg);
+    v->addWidget(new QLabel(
+        "Read the partition map straight off the connected device, so the panel\n"
+        "uses the partitions that really exist on THIS unit (not the loaded firmware).\n"
+        "Try both methods - whichever returns a valid \"PART\" map is the right one.", &dlg));
+
+    // --- Method A: oem fmcdump ---
+    QGroupBox* ga = new QGroupBox("Method A - read via loader 'oem fmcdump'", &dlg);
+    QGridLayout* la = new QGridLayout(ga);
+    la->addWidget(new QLabel("dump range  start:length", ga), 0, 0);
+    QLineEdit* rng = new QLineEdit("0:400000", ga);   // from offset 0, ~4 MB window
+    rng->setToolTip("Passed to 'oem fmcdump d:<start>:<length>'. The PART table sits\n"
+                    "inside the fastboot partition near the start of NAND; a few MB\n"
+                    "from 0 normally covers it. Units are the loader's (try as shown,\n"
+                    "then larger if nothing is found).");
+    la->addWidget(rng, 0, 1);
+    QPushButton* runA = new QPushButton("Dump && parse (A)", ga);
+    la->addWidget(runA, 0, 2);
+    v->addWidget(ga);
+
+    // --- Method B: external balong usb loader ---
+    QGroupBox* gb = new QGroupBox("Method B - external Balong USB loader", &dlg);
+    QGridLayout* lb = new QGridLayout(gb);
+    lb->addWidget(new QLabel("loader command", gb), 0, 0);
+    QLineEdit* cmd = new QLineEdit(gb);
+    cmd->setPlaceholderText("e.g.  C:/tools/balong_usbdload.exe -m -o %OUT%");
+    cmd->setToolTip("Your proven loader tool and its 'read map' switch (the \"-m\" method).\n"
+                    "Use %OUT% where the tool should write its dump/map file; if the tool\n"
+                    "prints the map to the screen instead, leave %OUT% out and its output\n"
+                    "is scanned directly.");
+    lb->addWidget(cmd, 0, 1, 1, 2);
+    QPushButton* runB = new QPushButton("Run && parse (B)", gb);
+    lb->addWidget(runB, 1, 2);
+    v->addWidget(gb);
+
+    // --- results ---
+    QTableWidget* res = new QTableWidget(0, 4, &dlg);
+    res->setHorizontalHeaderLabels(QStringList() << "Partition" << "Start" << "Size" << "Type");
+    res->horizontalHeader()->setStretchLastSection(true);
+    res->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    v->addWidget(res, 1);
+
+    QList<partmap_entry> found;
+    auto show_res = [&](const QList<partmap_entry>& m){
+        res->setRowCount(0);
+        for (const partmap_entry& e : m) {
+            int r = res->rowCount(); res->insertRow(r);
+            res->setItem(r,0,new QTableWidgetItem(e.name));
+            res->setItem(r,1,new QTableWidgetItem(QString("0x%1").arg(e.start,0,16)));
+            res->setItem(r,2,new QTableWidgetItem(QString("0x%1 (%2 MB)")
+                             .arg(e.size,0,16).arg(e.size/1048576.0,0,'f',2)));
+            res->setItem(r,3,new QTableWidgetItem(e.flag==2 ? "filesystem" : "binary"));
+        }
+    };
+
+    QPushButton* apply = new QPushButton("Apply to panel", &dlg);
+    apply->setEnabled(false);
+    QPushButton* close = new QPushButton("Close", &dlg);
+    QHBoxLayout* hb = new QHBoxLayout; hb->addWidget(apply); hb->addStretch(); hb->addWidget(close);
+    v->addLayout(hb);
+
+    connect(runA, &QPushButton::clicked, [&](){
+        found.clear();
+        QString a = rng->text().trimmed();
+        if (a.isEmpty()) a = "0:400000";
+        QString tmp = QDir::temp().absoluteFilePath("qhf_devmap.bin");
+        QFile::remove(tmp);
+        run_fb(QStringList() << "oem" << "fmcdump" << ("d:" + a), 600000);
+        run_fb(QStringList() << "get_staged" << tmp, 120000);
+        if (!QFile::exists(tmp) || QFileInfo(tmp).size()==0) {
+            logv->appendPlainText("  (no data staged - the loader may not support "
+                                  "'oem fmcdump', or the range is wrong)");
+            return;
+        }
+        if (fb_parse_partfile(tmp, found) < 0 || found.isEmpty()) {
+            logv->appendPlainText("  no 'PART' table in the dump - try a larger range "
+                                  "(e.g. 0:800000).");
+            return;
+        }
+        logv->appendPlainText(QString("  PART map found: %1 partition(s).").arg(found.size()));
+        show_res(found); apply->setEnabled(true);
+    });
+
+    connect(runB, &QPushButton::clicked, [&](){
+        found.clear();
+        QString c = cmd->text().trimmed();
+        if (c.isEmpty()) { logv->appendPlainText("  enter the loader command first."); return; }
+        QString tmp = QDir::temp().absoluteFilePath("qhf_devmap_b.bin");
+        QFile::remove(tmp);
+        bool usesOut = c.contains("%OUT%");
+        c.replace("%OUT%", "\"" + tmp + "\"");
+        logv->appendPlainText("$ " + c);
+        QProcess p; p.setProcessChannelMode(QProcess::MergedChannels);
+        p.start(c);
+        if (!p.waitForStarted(5000)) { logv->appendPlainText("  (could not start loader)"); return; }
+        p.waitForFinished(600000);
+        QString sout = QString::fromLocal8Bit(p.readAll());
+        if (!sout.trimmed().isEmpty()) logv->appendPlainText(sout.trimmed());
+        QString scanfile;
+        if (usesOut && QFile::exists(tmp) && QFileInfo(tmp).size()>0) scanfile = tmp;
+        else {
+            // scan the tool's own stdout for a PART block
+            QString so = QDir::temp().absoluteFilePath("qhf_devmap_b_out.bin");
+            QFile of(so); if (of.open(QIODevice::WriteOnly)) { of.write(sout.toLatin1()); of.close(); scanfile = so; }
+        }
+        if (scanfile.isEmpty() || fb_parse_partfile(scanfile, found) < 0 || found.isEmpty()) {
+            logv->appendPlainText("  no 'PART' table in the loader output/file.");
+            return;
+        }
+        logv->appendPlainText(QString("  PART map found: %1 partition(s).").arg(found.size()));
+        show_res(found); apply->setEnabled(true);
+    });
+
+    connect(apply, &QPushButton::clicked, [&](){ apply_device_map(found); dlg.accept(); });
+    connect(close, &QPushButton::clicked, [&](){ dlg.reject(); });
+
+    dlg.resize(620, 560);
+    dlg.exec();
 }
 
 // ------------------------------------------------------------------
