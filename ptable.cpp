@@ -79,6 +79,9 @@ struct  pcl{
   {"HIFI_R11"        ,0x280000   ,part_bin},
   {"Firmwares"       ,0x1e0000   ,part_bin},
   {"Teeos"	     ,0x290000   ,part_bin},
+  {"Fastbootbk"      ,0x2a0000   ,part_bin},    // B818: fastboot backup / safeloader image (carries the PART table)
+  {"UCE"             ,0x2b0000   ,part_bin},    // B818: uce partition (UCE_BOOT)
+  {"NvDefault"       ,0x2c0000   ,part_nvram},  // B818: nvdefault (factory read-only NV: nv_rdonly.bin only)
   {0,0}
 };
 
