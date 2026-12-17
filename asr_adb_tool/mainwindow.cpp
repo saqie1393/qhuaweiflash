@@ -273,9 +273,16 @@ void MainWindow::onEnableAdb() {
         log(QStringLiteral("enable failed (connection). Session expired? Click Connect again."));
     } else {
         int res = jsonResult(r);
-        if (res == 0) log(QStringLiteral("ADB ENABLED (now: adb devices / adb shell)"));
-        else log(QStringLiteral("router rejected (result=%1): %2")
-                     .arg(res).arg(QString::fromUtf8(QJsonDocument(r).toJson(QJsonDocument::Compact))));
+        // router_restart_adb: wwcode verifies the code; result=1 means the
+        // code matched and ADB was enabled (touch /tmp/adb/allow; adbd &).
+        // result=201 means the code was wrong.
+        if (res == 1)
+            log(QStringLiteral("ADB ENABLED \u2713  (now: adb devices / adb shell)"));
+        else if (res == 201)
+            log(QStringLiteral("Wrong code (result=201). Re-Connect to refresh magic, then retry."));
+        else
+            log(QStringLiteral("router result=%1: %2")
+                    .arg(res).arg(QString::fromUtf8(QJsonDocument(r).toJson(QJsonDocument::Compact))));
     }
     m_btnEnable->setEnabled(true);
 }
