@@ -1,0 +1,9 @@
+*.o
+moc_*.cpp
+moc_predefs.h
+Makefile
+.qmake.stash
+asr_adb_tool
+asr_adb_tool.exe
+release/
+debug/

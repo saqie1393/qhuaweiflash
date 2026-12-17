@@ -1,0 +1,108 @@
+name: Build ASR ADB Tool (Windows GUI)
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - master
+      - main
+      - 'claude/**'
+    paths:
+      - 'asr_adb_tool/**'
+      - '.github/workflows/build-asr-tool.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  build-asr-tool:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up MSYS2 / MinGW64 with Qt5
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: true
+          install: >-
+            mingw-w64-x86_64-gcc
+            mingw-w64-x86_64-qt5-base
+            mingw-w64-x86_64-ntldd
+            mingw-w64-x86_64-make
+            make
+
+      - name: Locate Qt toolchain
+        run: |
+          export PATH="/mingw64/bin:$PATH"
+          QMAKE="$(command -v qmake-qt5 || command -v qmake || find /mingw64 -name 'qmake-qt5.exe' -o -name 'qmake.exe' 2>/dev/null | head -1)"
+          MK="$(command -v mingw32-make || command -v make)"
+          WDQ="$(command -v windeployqt-qt5 || command -v windeployqt || find /mingw64 -name 'windeployqt*.exe' 2>/dev/null | head -1)"
+          echo "found QMAKE=$QMAKE  MK=$MK  WDQ=$WDQ"
+          echo "QMAKE=$QMAKE" | tee -a "$GITHUB_ENV"
+          echo "MK=$MK" | tee -a "$GITHUB_ENV"
+          echo "WDQ=$WDQ" | tee -a "$GITHUB_ENV"
+
+      - name: Build GUI (asr_adb_tool.exe)
+        run: |
+          export PATH="/mingw64/bin:$PATH"
+          cd asr_adb_tool
+          "$QMAKE" asr_adb_tool.pro "CONFIG+=release"
+          "$MK" -j2
+          mkdir -p dist
+          cp release/asr_adb_tool.exe dist/ 2>/dev/null || cp asr_adb_tool.exe dist/
+
+      - name: Bundle Qt and runtime DLLs
+        run: |
+          export PATH="/mingw64/bin:$PATH"
+          cd asr_adb_tool/dist
+          "$WDQ" --release --no-translations --no-system-d3d-compiler --no-opengl-sw asr_adb_tool.exe || echo "windeployqt non-zero, falling back to ntldd"
+          copy_deps() {
+            ntldd -R "$1" 2>/dev/null | grep -io '[a-z]:\\[^ ]*\.dll' | tr '\\' '/' | while read -r p; do
+              low="$(echo "$p" | tr 'A-Z' 'a-z')"
+              case "$low" in
+                */mingw64/*|*/ucrt64/*) cp -n "$p" . 2>/dev/null || true ;;
+              esac
+            done
+          }
+          copy_deps asr_adb_tool.exe
+          # QtNetwork + TLS backend (router is http, but keep the plugin complete)
+          PLUGDIR="$(dirname "$QMAKE")/../share/qt5/plugins"
+          [ -d "$PLUGDIR" ] || PLUGDIR="$(dirname "$QMAKE")/../lib/qt5/plugins"
+          echo "Qt plugin dir: $PLUGDIR"
+          mkdir -p platforms styles imageformats
+          cp "$PLUGDIR/platforms/qwindows.dll"        platforms/  2>/dev/null || true
+          cp "$PLUGDIR/platforms/qminimal.dll"        platforms/  2>/dev/null || true
+          cp "$PLUGDIR/styles/qwindowsvistastyle.dll" styles/     2>/dev/null || true
+          cp "$PLUGDIR"/imageformats/*.dll            imageformats/ 2>/dev/null || true
+          test -f platforms/qwindows.dll || { echo "FATAL: qwindows.dll missing"; find /mingw64 -name qwindows.dll 2>/dev/null; exit 1; }
+          echo "=== dist ==="; ls -la
+
+      - name: Upload build (artifact)
+        uses: actions/upload-artifact@v4
+        with:
+          name: asr_adb_tool-Windows-x64
+          path: asr_adb_tool/dist
+
+      - name: Package zip
+        run: |
+          export PATH="/mingw64/bin:$PATH"
+          cd asr_adb_tool/dist
+          powershell -Command "Compress-Archive -Path * -DestinationPath ../../asr_adb_tool-Windows-x64.zip -Force"
+
+      - name: Publish to CI release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="ci-asr-tool"
+          gh release delete "$TAG" --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag 2>/dev/null || true
+          gh release create "$TAG" asr_adb_tool-Windows-x64.zip \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "ASR ADB Tool (Windows CI build)" \
+            --notes "Standalone ASR modem ADB-enable tool. Commit ${GITHUB_SHA}." \
+            --prerelease

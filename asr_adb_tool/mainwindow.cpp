@@ -1,0 +1,275 @@
+#include "mainwindow.h"
+#include "wwmd5.h"
+
+#include <QLineEdit>
+#include <QPlainTextEdit>
+#include <QPushButton>
+#include <QLabel>
+#include <QFormLayout>
+#include <QHBoxLayout>
+#include <QVBoxLayout>
+#include <QGroupBox>
+#include <QApplication>
+#include <QClipboard>
+#include <QNetworkAccessManager>
+#include <QNetworkRequest>
+#include <QNetworkReply>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QJsonValue>
+#include <QEventLoop>
+#include <QTimer>
+#include <QUrl>
+#include <QDateTime>
+#include <QRandomGenerator>
+
+MainWindow::MainWindow(QWidget *parent) : QWidget(parent) {
+    setWindowTitle(QStringLiteral("ASR ADB Tool"));
+
+    m_net = new QNetworkAccessManager(this);
+
+    m_host = new QLineEdit(QStringLiteral("ufone.blaze"));
+    m_user = new QLineEdit(QStringLiteral("admin"));
+    m_pass = new QLineEdit(QStringLiteral("admin"));
+    m_pass->setEchoMode(QLineEdit::Normal);
+    m_type = new QLineEdit(QStringLiteral("admin"));
+    m_type->setMaximumWidth(90);
+
+    QGroupBox *conn = new QGroupBox(QStringLiteral("Router"));
+    QFormLayout *cf = new QFormLayout(conn);
+    cf->addRow(QStringLiteral("IP / Host:"), m_host);
+    QHBoxLayout *credRow = new QHBoxLayout;
+    credRow->addWidget(new QLabel(QStringLiteral("User:")));
+    credRow->addWidget(m_user);
+    credRow->addWidget(new QLabel(QStringLiteral("Pass:")));
+    credRow->addWidget(m_pass);
+    credRow->addWidget(new QLabel(QStringLiteral("Type:")));
+    credRow->addWidget(m_type);
+    cf->addRow(credRow);
+
+    m_btnConnect = new QPushButton(QStringLiteral("1.  Connect && Get Magic"));
+
+    m_magic = new QLineEdit;
+    m_magic->setPlaceholderText(QStringLiteral("32-char magic (auto from router, or paste manually)"));
+    m_code = new QLineEdit;
+    m_code->setReadOnly(true);
+    m_btnGen  = new QPushButton(QStringLiteral("Generate Code (offline)"));
+    m_btnCopy = new QPushButton(QStringLiteral("Copy"));
+
+    QGroupBox *codeBox = new QGroupBox(QStringLiteral("Magic -> Code"));
+    QFormLayout *gf = new QFormLayout(codeBox);
+    gf->addRow(QStringLiteral("Magic:"), m_magic);
+    QHBoxLayout *codeRow = new QHBoxLayout;
+    codeRow->addWidget(m_code, 1);
+    codeRow->addWidget(m_btnCopy);
+    gf->addRow(QStringLiteral("Code:"), codeRow);
+    gf->addRow(QString(), m_btnGen);
+
+    m_btnEnable = new QPushButton(QStringLiteral("2.  Enable ADB on Router"));
+
+    m_log = new QPlainTextEdit;
+    m_log->setReadOnly(true);
+    m_log->setMinimumHeight(170);
+
+    QVBoxLayout *root = new QVBoxLayout(this);
+    root->addWidget(conn);
+    root->addWidget(m_btnConnect);
+    root->addWidget(codeBox);
+    root->addWidget(m_btnEnable);
+    root->addWidget(new QLabel(QStringLiteral("Log:")));
+    root->addWidget(m_log, 1);
+
+    connect(m_btnConnect, &QPushButton::clicked, this, &MainWindow::onConnect);
+    connect(m_btnGen,     &QPushButton::clicked, this, &MainWindow::onGenerate);
+    connect(m_btnEnable,  &QPushButton::clicked, this, &MainWindow::onEnableAdb);
+    connect(m_btnCopy,    &QPushButton::clicked, this, &MainWindow::onCopyCode);
+    connect(m_magic,      &QLineEdit::textChanged, this, &MainWindow::onGenerate);
+
+    resize(620, 500);
+    log(QStringLiteral("Ready. Enter router IP/host, then click \"Connect & Get Magic\"."));
+    log(QStringLiteral("Tip: magic paste karke sirf offline code bhi bana sakte ho (login ke bina)."));
+}
+
+void MainWindow::log(const QString &s) {
+    m_log->appendPlainText(QStringLiteral("[%1] %2")
+        .arg(QDateTime::currentDateTime().toString(QStringLiteral("HH:mm:ss")), s));
+}
+
+QString MainWindow::baseUrl() const {
+    QString h = m_host->text().trimmed();
+    if (h.endsWith('/')) h.chop(1);
+    if (!h.startsWith(QStringLiteral("http://")) && !h.startsWith(QStringLiteral("https://")))
+        h = QStringLiteral("http://") + h;
+    return h;
+}
+
+QJsonObject MainWindow::apiCall(const QString &path, const QString &method,
+                                const QJsonObject &body, bool hasBody, bool *ok) {
+    if (ok) *ok = false;
+    QString url = baseUrl() + QStringLiteral("/api.cgi?path=%1&method=%2&timeout=20")
+                      .arg(path, method);
+    QNetworkRequest req((QUrl(url)));
+    req.setHeader(QNetworkRequest::ContentTypeHeader, QStringLiteral("application/json"));
+    req.setRawHeader("Referer", (baseUrl() + "/index.html").toUtf8());
+    req.setRawHeader("Pragma", "no-cache");
+    req.setRawHeader("Cache-Control", "no-store, no-cache, must-revalidate");
+
+    QNetworkReply *reply;
+    if (hasBody) {
+        QByteArray payload = QJsonDocument(body).toJson(QJsonDocument::Compact);
+        reply = m_net->post(req, payload);
+    } else {
+        reply = m_net->get(req);
+    }
+
+    QEventLoop loop;
+    QTimer timer; timer.setSingleShot(true);
+    connect(&timer, &QTimer::timeout, &loop, &QEventLoop::quit);
+    connect(reply, &QNetworkReply::finished, &loop, &QEventLoop::quit);
+    timer.start(25000);
+    loop.exec();
+
+    QJsonObject out;
+    if (!timer.isActive()) {
+        log(QStringLiteral("  ! timeout: %1/%2").arg(path, method));
+        reply->abort();
+        reply->deleteLater();
+        return out;
+    }
+    timer.stop();
+
+    if (reply->error() != QNetworkReply::NoError) {
+        log(QStringLiteral("  ! http error: %1").arg(reply->errorString()));
+        reply->deleteLater();
+        return out;
+    }
+    QByteArray data = reply->readAll();
+    reply->deleteLater();
+
+    QJsonParseError pe;
+    QJsonDocument doc = QJsonDocument::fromJson(data, &pe);
+    if (pe.error != QJsonParseError::NoError || !doc.isObject()) {
+        log(QStringLiteral("  ! bad JSON: %1").arg(QString::fromUtf8(data.left(120))));
+        return out;
+    }
+    if (ok) *ok = true;
+    return doc.object();
+}
+
+static int jsonResult(const QJsonObject &o) {
+    QJsonValue v = o.value(QStringLiteral("result"));
+    if (v.isDouble()) return (int)v.toDouble();
+    if (v.isString()) return v.toString().toInt();
+    return -999;
+}
+
+bool MainWindow::doLogin() {
+    // random 8-char [0-9a-z] user_id
+    static const char cs[] = "0123456789abcdefghijklmnopqrstuvwxyz";
+    QString userId;
+    for (int i = 0; i < 8; i++)
+        userId.append(QChar(cs[QRandomGenerator::global()->bounded(36)]));
+
+    const QString type = m_type->text().trimmed();
+
+    // 1. get_rand
+    QJsonObject rp{{"type", type}, {"user_id", userId}};
+    bool ok = false;
+    QJsonObject rr = apiCall(QStringLiteral("account"), QStringLiteral("get_rand"), rp, true, &ok);
+    if (!ok) { log(QStringLiteral("get_rand failed (connection).")); return false; }
+    if (jsonResult(rr) != 0 || !rr.contains(QStringLiteral("rand"))) {
+        log(QStringLiteral("get_rand rejected: %1").arg(QString::fromUtf8(QJsonDocument(rr).toJson(QJsonDocument::Compact))));
+        return false;
+    }
+    QString rand = rr.value(QStringLiteral("rand")).toVariant().toString();
+    log(QStringLiteral("got rand."));
+
+    // 2. password = md5(rand + password)
+    QByteArray seed = (rand + m_pass->text()).toUtf8();
+    char hex[33];
+    ww_login_md5(seed.constData(), hex);
+
+    // 3. login
+    QJsonObject lp{
+        {"type", type},
+        {"username", m_user->text().trimmed()},
+        {"password", QString::fromLatin1(hex)},
+        {"user_id", userId}
+    };
+    QJsonObject lr = apiCall(QStringLiteral("account"), QStringLiteral("login"), lp, true, &ok);
+    if (!ok) { log(QStringLiteral("login failed (connection).")); return false; }
+    int res = jsonResult(lr);
+    if (res != 0) {
+        log(QStringLiteral("login rejected (result=%1). Galat password/type?").arg(res));
+        return false;
+    }
+    log(QStringLiteral("login OK."));
+    return true;
+}
+
+QString MainWindow::fetchMagic() {
+    bool ok = false;
+    QJsonObject r = apiCall(QStringLiteral("version"), QStringLiteral("get_magicnumber"),
+                            QJsonObject(), false, &ok);
+    if (!ok) { log(QStringLiteral("get_magicnumber failed (connection).")); return QString(); }
+    QString magic = r.value(QStringLiteral("magic")).toVariant().toString();
+    if (magic.isEmpty())
+        log(QStringLiteral("no magic in response: %1").arg(QString::fromUtf8(QJsonDocument(r).toJson(QJsonDocument::Compact))));
+    return magic;
+}
+
+void MainWindow::onConnect() {
+    m_btnConnect->setEnabled(false);
+    log(QStringLiteral("--- connecting to %1 ---").arg(baseUrl()));
+    if (doLogin()) {
+        QString magic = fetchMagic();
+        if (!magic.isEmpty()) {
+            log(QStringLiteral("magic = %1").arg(magic));
+            m_magic->setText(magic);   // triggers onGenerate()
+            if (m_code->text().isEmpty())
+                onGenerate();
+            log(QStringLiteral("code  = %1").arg(m_code->text()));
+            log(QStringLiteral("Ab \"Enable ADB\" dabao."));
+        }
+    }
+    m_btnConnect->setEnabled(true);
+}
+
+void MainWindow::onGenerate() {
+    QString magic = m_magic->text().trimmed().toLower();
+    char out[33];
+    if (ww_adb_code(magic.toLatin1().constData(), out) != 0) {
+        m_code->clear();
+        return;
+    }
+    m_code->setText(QString::fromLatin1(out));
+}
+
+void MainWindow::onCopyCode() {
+    if (m_code->text().isEmpty()) return;
+    QApplication::clipboard()->setText(m_code->text());
+    log(QStringLiteral("code copied to clipboard."));
+}
+
+void MainWindow::onEnableAdb() {
+    QString code = m_code->text().trimmed();
+    if (code.length() != 32) {
+        log(QStringLiteral("No valid code yet. Pehle magic do / Connect karo."));
+        return;
+    }
+    m_btnEnable->setEnabled(false);
+    log(QStringLiteral("--- enabling ADB (router_restart_adb) ---"));
+    QJsonObject body{{"adbkey", code}};
+    bool ok = false;
+    QJsonObject r = apiCall(QStringLiteral("router"), QStringLiteral("router_restart_adb"),
+                            body, true, &ok);
+    if (!ok) {
+        log(QStringLiteral("enable failed (connection). Login expire ho gaya? Dubara Connect karo."));
+    } else {
+        int res = jsonResult(r);
+        if (res == 0) log(QStringLiteral("ADB ENABLED ✓  (ab `adb devices` / `adb shell`)"));
+        else log(QStringLiteral("router rejected (result=%1): %2")
+                     .arg(res).arg(QString::fromUtf8(QJsonDocument(r).toJson(QJsonDocument::Compact))));
+    }
+    m_btnEnable->setEnabled(true);
+}
